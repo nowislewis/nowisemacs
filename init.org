@@ -2140,15 +2140,18 @@ New completed items are saved under "Done from capture" in Inbox
 (setup esxml)
 (setup nov
   (:bind "]" nov-scroll-up
-         "[" nov-scroll-down))
-   ;; indent first line
-   (add-hook 'nov-post-html-render-hook
-             (defun my-nov-indent ()
-               (save-excursion
-                 (goto-char (point-min))
-                 (insert "    ")
-                 (while (re-search-forward "\n\n" nil t)
-                   (insert "    ")))))
+         "[" nov-scroll-down)
+  (:when-loaded
+    (setq nov-text-width t))
+  )
+;; indent first line
+(add-hook 'nov-post-html-render-hook
+          (defun my-nov-indent ()
+            (save-excursion
+              (goto-char (point-min))
+              (insert "    ")
+              (while (re-search-forward "\n\n" nil t)
+                (insert "    ")))))
 (add-to-list 'auto-mode-alist '("\\.epub\\'" . nov-mode))
 #+end_src
 ** emureader
