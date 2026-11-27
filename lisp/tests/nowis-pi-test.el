@@ -270,23 +270,40 @@ reset so assertions see stock `display-buffer' behavior."
 
 (ert-deftest nowis-pi-fleet-columns-line-up-past-a-long-name ()
   "A long name displays truncated and keeps its text; columns start at stops."
-  (let ((long "refactor-the-fleet-renderer-alignment"))
-    (nowis-pi-test--with-sessions `((,long "working|3s") ("short" "idle"))
+  (let ((long "refactor-the-fleet-renderer-alignment")
+        (longest (nowis-pi--slugify (make-string 40 ?a))))
+    (nowis-pi-test--with-sessions `((,long "working|3s") ("short" "idle")
+                                    (,longest "idle"))
       (let* ((text (nowis-pi-fleet--render-content nil))
              (inventory (string-search "[local]" text))
              (pos (string-search long text inventory)))
         ;; The text stays whole, so completion and isearch still match it.
         (should pos)
         (should (equal (get-text-property pos 'display text)
-                       "refactor-the-flee…"))
+                       "refactor-the-fleet-renderer-ali…"))
         (should (equal (get-text-property pos 'help-echo text) long))
-        (should-not (get-text-property (string-search "short" text inventory)
-                                       'display text))
-        ;; Both rows start their badge and path columns at the same stops.
-        (dolist (name (list long "short"))
+        ;; Any name a session gets from Emacs shows whole.
+        (dolist (name (list "short" longest))
+          (should-not (get-text-property (string-search name text inventory)
+                                         'display text)))
+        ;; All rows start their badge column at the same stop.
+        (dolist (name (list long "short" longest))
           (let ((end (+ (string-search name text inventory) (length name))))
             (should (equal (get-text-property end 'display text)
-                           '(space :align-to 22)))))))))
+                           '(space :align-to 36)))))))))
+
+(ert-deftest nowis-pi-fleet-name-column-narrows-to-the-longest-name ()
+  "Short names keep the badge column close, in both sections alike."
+  (nowis-pi-test--with-sessions '(("short" "working|3s") ("tiny" "idle"))
+    (let ((text (nowis-pi-fleet--render-content nil)))
+      ;; `short' has a row in "Active" and one in the inventory; `tiny' one.
+      (pcase-dolist (`(,name . ,rows) '(("short" . 2) ("tiny" . 1)))
+        (let ((stops (cl-loop for pos = (string-search name text 0)
+                              then (string-search name text (1+ pos))
+                              while pos
+                              collect (get-text-property (+ pos (length name))
+                                                         'display text))))
+          (should (equal stops (make-list rows '(space :align-to 9)))))))))
 
 (ert-deftest nowis-pi-detach-closes-the-terminal-and-keeps-the-session ()
   "After a detach the Fleet still lists the session, now as detached."

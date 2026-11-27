@@ -75,6 +75,9 @@ run time, so this is a plain variable.  `init.org' registers it with
 
 ;;;; Socket & Session Discovery (Zero Subprocesses)
 
+(defconst nowis-pi--name-width 32
+  "Longest name `nowis-pi--slugify' gives a session; rows show it whole.")
+
 (defun nowis-pi--slugify (text)
   "Convert TEXT into a clean session name."
   (let* ((lower (downcase (string-trim text)))
@@ -82,7 +85,7 @@ run time, so this is a plain variable.  `init.org' registers it with
          (trimmed (replace-regexp-in-string "\\`[-.]+\\|[-.]+\\'" "" clean)))
     (if (string-empty-p trimmed)
         (format-time-string "pi-%H%M")
-      (truncate-string-to-width trimmed 32 nil nil ""))))
+      (truncate-string-to-width trimmed nowis-pi--name-width nil nil ""))))
 
 (defun nowis-pi--normalize-remote (host)
   "Normalize HOST into a TRAMP prefix (defaulting bare hosts to `/rpc:HOST:')."
@@ -859,8 +862,17 @@ truncated with an ellipsis; its `help-echo' shows it whole."
                 'display (truncate-string-to-width text width nil nil "…")
                 'help-echo (substring-no-properties text))))
 
-(defun nowis-pi--session-headline (s &optional show-detail host-shown)
-  "Format the single-line summary for session S.
+(defun nowis-pi--name-column-width (sessions)
+  "Return the name column width for a view listing SESSIONS.
+The widest name sets it, so a view of short names keeps its paths in sight;
+names change only when sessions come, go or get renamed, so status updates
+never move the columns.  `nowis-pi--name-width' caps it."
+  (min nowis-pi--name-width
+       (apply #'max 0 (mapcar (lambda (s) (string-width (plist-get s :name)))
+                              sessions))))
+
+(defun nowis-pi--session-headline (s name-width &optional show-detail host-shown)
+  "Format the single-line summary for session S, its name NAME-WIDTH wide.
 Include detail if SHOW-DETAIL is non-nil.  A remote session's row names
 its host, as the session key does, unless HOST-SHOWN says the view around
 it already does, as a host group in `*Pi Fleet*' does."
@@ -883,15 +895,17 @@ it already does, as a host group in `*Pi Fleet*' does."
          (badge (nowis-pi--state-badge (plist-get eff :state)
                                        (plist-get eff :kind)
                                        (and root (plist-get root :tag))))
-         (detail (nowis-pi--session-detail s root)))
+         (detail (nowis-pi--session-detail s root))
+         (badge-col (+ 2 name-width 2)))
     ;; `:align-to' counts from the window's left edge, so every row of a view
     ;; lines up whatever its prefix (`▼ ' in the Fleet) and whatever pixel
     ;; width the font gives a badge's symbol.  Fields fit before the next stop
-    ;; from a prefix of up to 2 columns.
-    (concat (nowis-pi--fit-column (propertize name 'face 'bold) 18)
-            (propertize " " 'display '(space :align-to 22))
+    ;; from a prefix of up to 2 columns.  The badge column stays fixed: its
+    ;; timer changes on every update and would shake the paths.
+    (concat (nowis-pi--fit-column (propertize name 'face 'bold) name-width)
+            (propertize " " 'display `(space :align-to ,badge-col))
             (nowis-pi--fit-column badge 24)
-            (propertize " " 'display '(space :align-to 48))
+            (propertize " " 'display `(space :align-to ,(+ badge-col 26)))
             (or host-tag "")
             (file-local-name abbr-cwd)
             (if (and show-detail detail)
@@ -908,10 +922,12 @@ it already does, as a host group in `*Pi Fleet*' does."
                    (nowis-pi--open-session (plist-get s :name)
                                            (plist-get s :cwd))))
     :items    ,(lambda ()
-                 (mapcar (lambda (s)
-                           (propertize (nowis-pi--session-headline s t)
-                                       'nowis-pi-session s))
-                         (nowis-pi--all-known-sessions 'local))))
+                 (let* ((sessions (nowis-pi--all-known-sessions 'local))
+                        (width (nowis-pi--name-column-width sessions)))
+                   (mapcar (lambda (s)
+                             (propertize (nowis-pi--session-headline s width t)
+                                         'nowis-pi-session s))
+                           sessions))))
   "`consult-buffer' source for active and detached Pi agent sessions.")
 
 ;;;###autoload
@@ -1131,6 +1147,8 @@ SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
     (with-temp-buffer
       (let* ((sessions (nowis-pi--all-known-sessions scan-mode))
              (disconnected (nowis-pi--offline-hosts))
+             ;; One width for both sections, so their columns line up.
+             (name-width (nowis-pi--name-column-width sessions))
              ;; Judged once per redraw: the "Active" section lists these and
              ;; the inventory keeps them bright.
              (active (cl-loop
@@ -1164,7 +1182,7 @@ SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
                            (sort (copy-sequence active)
                                  (lambda (a b) (> (cdr a) (cdr b)))))
               (let ((start (point)))
-                (insert "  " (nowis-pi--session-headline s t) "\n")
+                (insert "  " (nowis-pi--session-headline s name-width t) "\n")
                 (add-text-properties start (point)
                                      (list 'nowis-pi-session s
                                            'nowis-pi-item 'session
@@ -1193,7 +1211,8 @@ SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
                        (head-end nil))
                   (insert (format "%s %s\n"
                                   (if collapsed "▶" "▼")
-                                  (nowis-pi--session-headline s collapsed t)))
+                                  (nowis-pi--session-headline
+                                   s name-width collapsed t)))
                   (setq head-end (point))
                   (put-text-property start head-end 'nowis-pi-item 'session)
                   (unless collapsed
