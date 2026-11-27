@@ -96,6 +96,11 @@ run time, so this is a plain variable.  `init.org' registers it with
   "Return the host key for REMOTE: its TRAMP prefix, or \"local\" for nil."
   (or remote "local"))
 
+(defun nowis-pi--host-label (host)
+  "Return the display name of HOST, a host key or TRAMP prefix.
+Every view names a host this way, e.g. \"rpc:cloud\" for \"/rpc:cloud:\"."
+  (string-trim host "/" ":"))
+
 (defun nowis-pi--identity-remote (identity)
   "Return the TRAMP prefix recorded in Ghostel IDENTITY, or nil for local."
   (let ((host (alist-get 'host identity)))
@@ -104,6 +109,10 @@ run time, so this is a plain variable.  `init.org' registers it with
 (defun nowis-pi--session-key (host name)
   "Return the key `HOST::NAME' that names session NAME across hosts."
   (concat host "::" name))
+
+(defun nowis-pi--session-key-of (s)
+  "Return the `HOST::NAME' key of session plist S."
+  (nowis-pi--session-key (plist-get s :host) (plist-get s :name)))
 
 (defun nowis-pi--host-connected-p (host)
   "Return non-nil if HOST (nil for local, or TRAMP prefix) is connected."
@@ -361,6 +370,9 @@ This is the only reader of Ghostel's private `ghostel--process'."
               :prompt (plist-get telem :title)
               :stats (plist-get telem :msg))))))
 
+(defconst nowis-pi--active-states '(blocked error done working)
+  "States of the sessions `*Pi Fleet*' lists under \"Active\"; the rest dim.")
+
 (defun nowis-pi--state-priority (state)
   "Return numeric urgency priority for OSC 7501 STATE symbol."
   (pcase state
@@ -491,6 +503,13 @@ command in `.cwd' line 3 before CMD.  Programs own line 3 via
 (defun nowis-pi--on-buffer-exit (buf _event)
   "Refresh `*Pi Fleet*' when the Pi session in BUF exits."
   (when (nowis-pi--task-buffer-p buf)
+    (nowis-pi--schedule-fleet-refresh)))
+
+(defun nowis-pi--on-kill-buffer ()
+  "Refresh `*Pi Fleet*' when a Pi session buffer is killed.
+Ghostel's exit hook skips dead buffers, so a kill would otherwise leave
+the session's state stale.  The debounced redraw runs after the kill."
+  (when (nowis-pi--task-buffer-p (current-buffer))
     (nowis-pi--schedule-fleet-refresh)))
 
 (defun nowis-pi--pi-argv (name &optional args prompt)
@@ -830,17 +849,23 @@ the recorded resume command."
       (format "$ %s" cmd))
      (t nil))))
 
-(defun nowis-pi--session-headline (s &optional show-detail local-cwd)
+(defun nowis-pi--session-headline (s &optional show-detail host-shown)
   "Format the single-line summary for session S.
-Include detail if SHOW-DETAIL is non-nil; strip remote prefix if LOCAL-CWD."
+Include detail if SHOW-DETAIL is non-nil.  A remote session's row names
+its host, as the session key does, unless HOST-SHOWN says the view around
+it already does, as a host group in `*Pi Fleet*' does."
   (let* ((name (plist-get s :name))
+         (remote (plist-get s :remote))
          (raw-cwd (plist-get s :cwd))
-         (abbr-cwd (if (and (plist-get s :remote)
-                            (not (nowis-pi--host-connected-p (plist-get s :remote))))
+         (abbr-cwd (if (and remote (not (nowis-pi--host-connected-p remote)))
                        raw-cwd
                      (let ((non-essential t))
                        (or (ignore-errors (abbreviate-file-name raw-cwd)) raw-cwd))))
-         (cwd (if local-cwd (file-local-name abbr-cwd) abbr-cwd))
+         (host-tag (and remote (not host-shown)
+                        (concat (propertize
+                                 (format "[%s]" (nowis-pi--host-label remote))
+                                 'face 'font-lock-keyword-face)
+                                " ")))
          (buf (plist-get s :buffer))
          (eff (nowis-pi--effective-status buf (plist-get s :sock-exists)))
          (records (nowis-pi--buffer-records buf))
@@ -849,10 +874,11 @@ Include detail if SHOW-DETAIL is non-nil; strip remote prefix if LOCAL-CWD."
                                        (plist-get eff :kind)
                                        (and root (plist-get root :tag))))
          (detail (nowis-pi--session-detail s root)))
-    (format "%-18s %-20s %s%s"
+    (format "%-18s %-20s %s%s%s"
             (propertize name 'face 'bold)
             badge
-            cwd
+            (or host-tag "")
+            (file-local-name abbr-cwd)
             (if (and show-detail detail)
                 (propertize (concat "  — " detail) 'face 'font-lock-doc-face)
               ""))))
@@ -874,21 +900,23 @@ Include detail if SHOW-DETAIL is non-nil; strip remote prefix if LOCAL-CWD."
   "`consult-buffer' source for active and detached Pi agent sessions.")
 
 ;;;###autoload
-(defun nowis-pi-next-waiting ()
-  "Jump to the next Pi agent buffer waiting on user attention."
+(defun nowis-pi-detach (&optional session)
+  "Close SESSION's terminal in Emacs while its program keeps running.
+Killing the buffer ends only the `dtach' client, so `*Pi Fleet*' then lists
+the session as detached and `nowis-pi-fleet-attach-at-point' reattaches it."
   (interactive)
-  (let* ((candidates
-          (cl-loop for buf in (nowis-pi--all-task-buffers)
-                   for st = (nowis-pi--effective-status buf t)
-                   for prio = (nowis-pi--state-priority (plist-get st :state))
-                   when (and (not (eq buf (current-buffer)))
-                             (>= prio 4))
-                   collect (cons prio buf)))
-         (sorted (sort candidates (lambda (a b) (> (car a) (car b)))))
-         (target (cdar sorted)))
-    (if target
-        (pop-to-buffer target)
-      (message "No Pi agents currently waiting for attention"))))
+  (let* ((s (or session (nowis-pi--current-session)))
+         (name (plist-get s :name))
+         (buf (nowis-pi--find-task-buffer (plist-get s :remote) name)))
+    (if (not (buffer-live-p buf))
+        (message "Pi agent `%s' is already detached" name)
+      (let ((attached (nowis-pi--buffer-attached-p buf))
+            (kill-buffer-query-functions nil))
+        (kill-buffer buf)
+        (message (if attached
+                     "Detached Pi agent `%s'; it keeps running"
+                   "Closed the terminal of Pi agent `%s'")
+                 name)))))
 
 ;;;###autoload
 (defun nowis-pi-review (&optional session)
@@ -1006,9 +1034,9 @@ Ask first when SESSION is working or blocked: the restart interrupts it."
   "TAB" #'nowis-pi-fleet-toggle-section
   "n"   #'nowis-pi-fleet-next-item
   "p"   #'nowis-pi-fleet-prev-item
-  "w"   #'nowis-pi-next-waiting
   "a"   #'nowis-pi-fleet-attach-at-point
   "A"   #'nowis-pi-fleet-attach-all
+  "z"   #'nowis-pi-detach
   "c"   #'nowis-pi-new
   "x"   #'nowis-pi-run
   "M-!" #'nowis-pi-run
@@ -1034,8 +1062,8 @@ Ask first when SESSION is working or blocked: the restart interrupts it."
                 "\\[nowis-pi-fleet-other-window-next]+\\[nowis-pi-fleet-open-at-point] open in other window  "
                 "\\[nowis-pi-fleet-next-item]/\\[nowis-pi-fleet-prev-item] move  "
                 "\\[nowis-pi-fleet-toggle-section] fold  "
-                "\\[nowis-pi-next-waiting] waiting  "
                 "\\[nowis-pi-fleet-attach-at-point]/\\[nowis-pi-fleet-attach-all] attach/all  "
+                "\\[nowis-pi-detach] detach  "
                 "\\[nowis-pi-new] new  \\[nowis-pi-run] run  \\[nowis-pi-fork] fork  "
                 "\\[nowis-pi-restart] restart  \\[nowis-pi-rename] rename  "
                 "\\[nowis-pi-fleet-remote] remote  \\[nowis-pi-dired] dired  "
@@ -1075,7 +1103,7 @@ Ask first when SESSION is working or blocked: the restart interrupts it."
   "Fold or unfold the session at point in `*Pi Fleet*'."
   (interactive)
   (let* ((s (nowis-pi-fleet--session-at-point))
-         (key (nowis-pi--session-key (plist-get s :host) (plist-get s :name))))
+         (key (nowis-pi--session-key-of s)))
     (if (member key nowis-pi-fleet--collapsed)
         (setq nowis-pi-fleet--collapsed (delete key nowis-pi-fleet--collapsed))
       (push key nowis-pi-fleet--collapsed))
@@ -1086,13 +1114,23 @@ Ask first when SESSION is working or blocked: the restart interrupts it."
 SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
   (let ((collapsed-set nowis-pi-fleet--collapsed))
     (with-temp-buffer
-      (let ((sessions (nowis-pi--all-known-sessions scan-mode))
-            (disconnected (nowis-pi--offline-hosts)))
+      (let* ((sessions (nowis-pi--all-known-sessions scan-mode))
+             (disconnected (nowis-pi--offline-hosts))
+             ;; Judged once per redraw: the "Active" section lists these and
+             ;; the inventory keeps them bright.
+             (active (cl-loop
+                      for s in sessions
+                      for state = (plist-get (nowis-pi--effective-status
+                                              (plist-get s :buffer)
+                                              (plist-get s :sock-exists))
+                                             :state)
+                      when (memq state nowis-pi--active-states)
+                      collect (cons s (nowis-pi--state-priority state)))))
         (when disconnected
           (dolist (h disconnected)
             (let ((start (point)))
               (insert (propertize
-                       (format "☁ [%s] offline\n" (string-trim h "/" ":"))
+                       (format "☁ [%s] offline\n" (nowis-pi--host-label h))
                        'face 'shadow))
               (put-text-property start (point) 'nowis-pi-item 'host)
               (put-text-property start (point) 'nowis-pi-host h)))
@@ -1105,10 +1143,22 @@ SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
                               " \\[nowis-pi-fleet-remote] connects a"
                               " remote host.\n"))
                      'face 'shadow))
+          (when active
+            (insert (propertize "Active\n" 'face 'font-lock-keyword-face))
+            (pcase-dolist (`(,s . ,_)
+                           (sort (copy-sequence active)
+                                 (lambda (a b) (> (cdr a) (cdr b)))))
+              (let ((start (point)))
+                (insert "  " (nowis-pi--session-headline s t) "\n")
+                (add-text-properties start (point)
+                                     (list 'nowis-pi-session s
+                                           'nowis-pi-item 'session
+                                           'nowis-pi-zone 'active))))
+            (insert "\n"))
           (dolist (group (seq-group-by (lambda (s) (plist-get s :host)) sessions))
             (pcase-let ((`(,host . ,host-sessions) group))
               (let ((h-start (point)))
-                (insert (propertize (format "[%s]\n" (string-trim host "/" ":"))
+                (insert (propertize (format "[%s]\n" (nowis-pi--host-label host))
                                     'face 'font-lock-keyword-face))
                 (unless (equal host "local")
                   (put-text-property h-start (point) 'nowis-pi-host host)))
@@ -1154,22 +1204,58 @@ SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
                                                 (nowis-pi--state-badge (plist-get rec :state)
                                                                        (plist-get rec :kind))
                                                 (or (plist-get rec :msg) "")))))
-                  (put-text-property start (point) 'nowis-pi-session s)))
+                  (put-text-property start (point) 'nowis-pi-session s)
+                  ;; Only active sessions keep full contrast.
+                  (unless (assq s active)
+                    (add-face-text-property start (point) 'shadow))))
               (insert "\n")))))
       (buffer-string))))
 
+(defun nowis-pi-fleet--anchor ()
+  "Return where point sits as (ZONE KEY LINE), or nil off a session.
+ZONE is `active' under \"Active\", else nil; KEY names the session;
+LINE counts lines from the start of the session's block."
+  (when-let* ((s (get-text-property (point) 'nowis-pi-session)))
+    (list (get-text-property (point) 'nowis-pi-zone)
+          (nowis-pi--session-key-of s)
+          (count-lines (or (previous-single-property-change
+                            (1+ (point)) 'nowis-pi-session)
+                           (point-min))
+                       (line-beginning-position)))))
+
+(defun nowis-pi-fleet--goto-anchor (anchor)
+  "Move to ANCHOR from `nowis-pi-fleet--anchor'; return nil if it is gone.
+Prefer the session's block in the same zone, else its other block, so
+point follows a session that leaves \"Active\"."
+  (pcase-let ((`(,zone ,key ,line) anchor))
+    (let ((pos (point-min)) same other)
+      (while (and pos (not same))
+        (when-let* ((s (get-text-property pos 'nowis-pi-session))
+                    ((equal key (nowis-pi--session-key-of s))))
+          (if (eq zone (get-text-property pos 'nowis-pi-zone))
+              (setq same pos)
+            (setq other (or other pos))))
+        (setq pos (next-single-property-change pos 'nowis-pi-session)))
+      (when-let* ((found (or same other)))
+        (goto-char found)
+        (forward-line (if same line 0))
+        t))))
+
 (defun nowis-pi-fleet--refresh-in-place (&optional scan-mode)
-  "Redraw `*Pi Fleet*' only when content changed, preserving cursor position.
-SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
+  "Redraw `*Pi Fleet*' only when content changed, keeping point on its session.
+The \"Active\" section grows and shrinks, so a line number would land on
+another session.  SCAN-MODE is passed to `nowis-pi--all-known-sessions'."
   (let ((new-content (nowis-pi-fleet--render-content scan-mode)))
     (unless (equal-including-properties new-content (buffer-string))
       (let* ((inhibit-read-only t)
+             (anchor (nowis-pi-fleet--anchor))
              (line (line-number-at-pos))
              (col (current-column)))
         (erase-buffer)
         (insert new-content)
-        (goto-char (point-min))
-        (forward-line (1- line))
+        (unless (nowis-pi-fleet--goto-anchor anchor)
+          (goto-char (point-min))
+          (forward-line (1- line)))
         (move-to-column col)
         (let ((new-pt (point)))
           (dolist (win (get-buffer-window-list (current-buffer) nil t))
@@ -1296,6 +1382,7 @@ drop a tracked remote host instead."
 `init.org' calls this once `nowis-pi' is loaded."
   (add-hook 'ghostel-program-status-functions #'nowis-pi--on-status-change)
   (add-hook 'ghostel-exit-functions #'nowis-pi--on-buffer-exit)
+  (add-hook 'kill-buffer-hook #'nowis-pi--on-kill-buffer)
   ;; Wait for the defcustom: adding first would drop its default sources.
   (with-eval-after-load 'consult
     (cl-pushnew 'nowis-pi-consult-source consult-buffer-sources)))

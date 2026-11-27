@@ -217,5 +217,112 @@ reset so assertions see stock `display-buffer' behavior."
             (keymap-set nowis-pi-fleet-mode-map "N" nil)
             (keymap-set nowis-pi-fleet-mode-map "c" #'nowis-pi-new)))))))
 
+(defun nowis-pi-test--set-phase (buf phase)
+  "Make Pi buffer BUF report PHASE, a `pi-activity' title such as \"done|5s\"."
+  (with-current-buffer buf
+    (setq-local ghostel-program-status
+                (list (list "pi-activity" :state 'idle :title phase :msg phase)))))
+
+(defun nowis-pi-test--make-session (name phase)
+  "Return a Pi buffer for session NAME reporting PHASE."
+  (let ((buf (generate-new-buffer (format " *pi %s*" name))))
+    (with-current-buffer buf
+      (setq major-mode 'ghostel-mode)
+      (setq-local ghostel-identity (nowis-pi--task-identity nil name)))
+    (nowis-pi-test--set-phase buf phase)
+    buf))
+
+(defmacro nowis-pi-test--with-sessions (specs &rest body)
+  "Run BODY with `bufs', one attached Pi buffer per (NAME PHASE) in SPECS."
+  (declare (indent 1))
+  `(nowis-pi-test--with-socket-dir _dir
+     (let ((bufs (mapcar (lambda (spec)
+                           (apply #'nowis-pi-test--make-session spec))
+                         ,specs)))
+       (unwind-protect
+           (cl-letf (((symbol-function 'nowis-pi--buffer-attached-p)
+                      (lambda (buf) (and (memq buf bufs) t))))
+             ,@body)
+         (mapc #'kill-buffer bufs)))))
+
+(defun nowis-pi-test--session-at-point ()
+  "Return the name of the Fleet session at point."
+  (plist-get (get-text-property (point) 'nowis-pi-session) :name))
+
+(ert-deftest nowis-pi-fleet-lists-active-sessions-first ()
+  "Most urgent first under \"Active\"; the rest of the inventory recedes."
+  (nowis-pi-test--with-sessions '(("busy" "working|3s")
+                                  ("finished" "done|5s")
+                                  ("quiet" "idle"))
+    (let* ((text (nowis-pi-fleet--render-content nil))
+           (inventory (string-search "[local]" text))
+           (top (substring text 0 inventory)))
+      (should (string-prefix-p "Active\n" top))
+      (should (< (string-search "finished" top) (string-search "busy" top)))
+      (should-not (string-search "quiet" top))
+      (should (memq 'shadow (ensure-list
+                             (get-text-property (string-search "quiet" text)
+                                                'face text))))
+      (should-not (memq 'shadow (ensure-list
+                                 (get-text-property
+                                  (string-search "busy" text inventory)
+                                  'face text)))))))
+
+(ert-deftest nowis-pi-detach-closes-the-terminal-and-keeps-the-session ()
+  "After a detach the Fleet still lists the session, now as detached."
+  (nowis-pi-test--with-sessions '(("busy" "working|3s"))
+    (nowis-pi--cache-put nil "busy" "/tmp/")
+    (nowis-pi-detach (car (nowis-pi--all-known-sessions nil)))
+    (should-not (buffer-live-p (car bufs)))
+    (let ((text (nowis-pi-fleet--render-content nil)))
+      (should (string-match-p "busy +⚡ detached" text)))))
+
+(ert-deftest nowis-pi-fleet-leaves-detached-sessions-out-of-active ()
+  "A detached session's last phase, `done' here, is stale once its client left."
+  (nowis-pi-test--with-sessions '(("away" "done|9s"))
+    (nowis-pi--cache-put nil "away" "/tmp/")
+    (cl-letf (((symbol-function 'nowis-pi--buffer-attached-p) #'ignore))
+      (let ((text (nowis-pi-fleet--render-content nil)))
+        (should-not (string-prefix-p "Active" text))
+        (should (string-search "⚡ detached" text))))))
+
+(ert-deftest nowis-pi-fleet-refresh-keeps-point-on-its-session ()
+  "A shrinking \"Active\" section must not slide point onto another session."
+  (nowis-pi-test--with-sessions '(("busy" "working|3s") ("quiet" "idle"))
+    (with-temp-buffer
+      (nowis-pi-fleet--refresh-in-place nil)
+      (goto-char (point-min))
+      (search-forward "[local]")
+      (search-forward "quiet")
+      (nowis-pi-test--set-phase (car bufs) "idle")
+      (nowis-pi-fleet--refresh-in-place nil)
+      (should (equal (nowis-pi-test--session-at-point) "quiet")))))
+
+(ert-deftest nowis-pi-fleet-refresh-follows-a-session-leaving-active ()
+  "Point on an \"Active\" line follows that session into the inventory."
+  ;; `a-quiet' sorts first, so a line number would land on it instead.
+  (nowis-pi-test--with-sessions '(("busy" "working|3s") ("a-quiet" "idle"))
+    (with-temp-buffer
+      (nowis-pi-fleet--refresh-in-place nil)
+      (goto-char (point-min))
+      (search-forward "busy")
+      (nowis-pi-test--set-phase (car bufs) "idle")
+      (nowis-pi-fleet--refresh-in-place nil)
+      (should (equal (nowis-pi-test--session-at-point) "busy")))))
+
+(ert-deftest nowis-pi-rows-outside-their-host-group-name-the-host ()
+  "\"Active\" mixes hosts, so a remote row names its host there.
+In its own host group the header already names it."
+  (nowis-pi-test--with-sessions '(("deploy" "done|5s"))
+    (with-current-buffer (car bufs)
+      (setq-local ghostel-identity
+                  (nowis-pi--task-identity "/ssh:cloud:" "deploy")))
+    (let* ((text (nowis-pi-fleet--render-content nil))
+           (group (string-search "[ssh:cloud]\n" text)))
+      (should (string-match-p "^  deploy +✓ done 5s +\\[ssh:cloud\\] ~/  "
+                              (substring text 0 group)))
+      (should (string-match-p "^▼ deploy +✓ done 5s +~/$"
+                              (substring text group))))))
+
 (provide 'nowis-pi-test)
 ;;; nowis-pi-test.el ends here
