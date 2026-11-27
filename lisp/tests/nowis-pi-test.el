@@ -268,6 +268,26 @@ reset so assertions see stock `display-buffer' behavior."
                                   (string-search "busy" text inventory)
                                   'face text)))))))
 
+(ert-deftest nowis-pi-fleet-columns-line-up-past-a-long-name ()
+  "A long name displays truncated and keeps its text; columns start at stops."
+  (let ((long "refactor-the-fleet-renderer-alignment"))
+    (nowis-pi-test--with-sessions `((,long "working|3s") ("short" "idle"))
+      (let* ((text (nowis-pi-fleet--render-content nil))
+             (inventory (string-search "[local]" text))
+             (pos (string-search long text inventory)))
+        ;; The text stays whole, so completion and isearch still match it.
+        (should pos)
+        (should (equal (get-text-property pos 'display text)
+                       "refactor-the-flee…"))
+        (should (equal (get-text-property pos 'help-echo text) long))
+        (should-not (get-text-property (string-search "short" text inventory)
+                                       'display text))
+        ;; Both rows start their badge and path columns at the same stops.
+        (dolist (name (list long "short"))
+          (let ((end (+ (string-search name text inventory) (length name))))
+            (should (equal (get-text-property end 'display text)
+                           '(space :align-to 22)))))))))
+
 (ert-deftest nowis-pi-detach-closes-the-terminal-and-keeps-the-session ()
   "After a detach the Fleet still lists the session, now as detached."
   (nowis-pi-test--with-sessions '(("busy" "working|3s"))

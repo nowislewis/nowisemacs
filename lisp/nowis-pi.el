@@ -849,6 +849,16 @@ the recorded resume command."
       (format "$ %s" cmd))
      (t nil))))
 
+(defun nowis-pi--fit-column (text width)
+  "Return TEXT shown at most WIDTH columns wide, its characters kept whole.
+Overlong TEXT still matches in completion and isearch, but displays
+truncated with an ellipsis; its `help-echo' shows it whole."
+  (if (<= (string-width text) width)
+      text
+    (propertize text
+                'display (truncate-string-to-width text width nil nil "…")
+                'help-echo (substring-no-properties text))))
+
 (defun nowis-pi--session-headline (s &optional show-detail host-shown)
   "Format the single-line summary for session S.
 Include detail if SHOW-DETAIL is non-nil.  A remote session's row names
@@ -874,9 +884,14 @@ it already does, as a host group in `*Pi Fleet*' does."
                                        (plist-get eff :kind)
                                        (and root (plist-get root :tag))))
          (detail (nowis-pi--session-detail s root)))
-    (format "%-18s %-20s %s%s%s"
-            (propertize name 'face 'bold)
-            badge
+    ;; `:align-to' counts from the window's left edge, so every row of a view
+    ;; lines up whatever its prefix (`▼ ' in the Fleet) and whatever pixel
+    ;; width the font gives a badge's symbol.  Fields fit before the next stop
+    ;; from a prefix of up to 2 columns.
+    (concat (nowis-pi--fit-column (propertize name 'face 'bold) 18)
+            (propertize " " 'display '(space :align-to 22))
+            (nowis-pi--fit-column badge 24)
+            (propertize " " 'display '(space :align-to 48))
             (or host-tag "")
             (file-local-name abbr-cwd)
             (if (and show-detail detail)
