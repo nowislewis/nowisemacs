@@ -2053,7 +2053,8 @@ New completed items are saved under "Done from capture" in Inbox
      "zotero" :follow (lambda (path _) (browse-url (concat "zotero:" path)))))
   (:when-loaded
     ;; AI only refines existing cards in the workbench; capture stays raw.
-    (require 'org-sm-gptel))
+    (require 'org-sm-gptel)
+    (require 'org-sm-webcapture))
   (defvar-keymap org-sm-leader-map
     :doc "Prefix keymap for org-sm commands."
     :prefix 'org-sm-leader-map
@@ -2386,11 +2387,13 @@ ESUP - Emacs Start Up Profiler
 ** simple-http
 #+begin_src elisp
 (setup simple-httpd
-  (setq httpd-port 8088)
+  ;; One server for every HTTP feature: `/app' and `/api/*' (review UI),
+  ;; `/capture' (browser capture), `/files/' (local and TRAMP files).  They each
+  ;; own a path prefix, so no one has to borrow `httpd-root'.
+  (setq httpd-port 8842)                ; same port `org-sm-web-port' defaults to
   ;; File serving lives in `lisp/nowis-httpd.el': it claims the `/files/'
-  ;; prefix instead of borrowing `httpd-root', so the review UI (`/app') and
-  ;; browser capture (`/capture') can share one server without fighting over
-  ;; that global.
+  ;; prefix instead of borrowing `httpd-root', so the review UI and browser
+  ;; capture can share one server without fighting over that global.
   (require 'nowis-httpd)
   (with-eval-after-load 'embark
     (keymap-set embark-file-map "X" #'nowis-httpd-browse)))
