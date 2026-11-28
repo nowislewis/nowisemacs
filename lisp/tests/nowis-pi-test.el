@@ -323,6 +323,29 @@ reset so assertions see stock `display-buffer' behavior."
         (should-not (string-prefix-p "Active" text))
         (should (string-search "⚡ detached" text))))))
 
+(ert-deftest nowis-pi-finished-subagents-leave-the-session-state-alone ()
+  "A failed subagent shows on its own line; the session row keeps working."
+  (nowis-pi-test--with-sessions '(("busy" "working|3s"))
+    (with-current-buffer (car bufs)
+      (push '("subagents/abc" :state error :title "worker" :msg "Failed")
+            ghostel-program-status))
+    (nowis-pi--cache-put nil "busy" "/tmp/")
+    (let ((text (nowis-pi-fleet--render-content nil)))
+      (should (string-match-p "busy +⚙ working" text))
+      (should-not (string-match-p "busy +✖ error" text))
+      (should (string-match-p "└─ worker +✖ error — Failed" text)))))
+
+(ert-deftest nowis-pi-blocked-subagent-raises-an-idle-session ()
+  "A subagent waiting on the user still puts its idle session under Active."
+  (nowis-pi-test--with-sessions '(("quiet" "idle"))
+    (with-current-buffer (car bufs)
+      (push '("subagents/abc" :state blocked :kind question :title "worker")
+            ghostel-program-status))
+    (nowis-pi--cache-put nil "quiet" "/tmp/")
+    (let ((text (nowis-pi-fleet--render-content nil)))
+      (should (string-prefix-p "Active\n" text))
+      (should (string-match-p "quiet +❓ question" text)))))
+
 (ert-deftest nowis-pi-fleet-refresh-keeps-point-on-its-session ()
   "A shrinking \"Active\" section must not slide point onto another session."
   (nowis-pi-test--with-sessions '(("busy" "working|3s") ("quiet" "idle"))

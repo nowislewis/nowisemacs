@@ -373,6 +373,11 @@ This is the only reader of Ghostel's private `ghostel--process'."
               :prompt (plist-get telem :title)
               :stats (plist-get telem :msg))))))
 
+(defconst nowis-pi--live-states '(working blocked)
+  "States of work still in progress, which a restart would interrupt.
+A subagent record in any other state is a finished run that pi-subagents
+keeps as history, so only these states lift a session's own state.")
+
 (defconst nowis-pi--active-states '(blocked error done working)
   "States of the sessions `*Pi Fleet*' lists under \"Active\"; the rest dim.")
 
@@ -388,7 +393,9 @@ This is the only reader of Ghostel's private `ghostel--process'."
     (_ 0)))
 
 (defun nowis-pi--effective-status (buf &optional sock-exists)
-  "Return the highest-priority status plist for BUF (or SOCK-EXISTS on disk)."
+  "Return the highest-priority status plist for BUF (or SOCK-EXISTS on disk).
+The root record competes only with subagents in `nowis-pi--live-states':
+a finished subagent's `done' or `error' shows on its own Fleet line."
   (cond
    ((not (buffer-live-p buf))
     (if sock-exists '(:state detached) '(:state stopped)))
@@ -397,7 +404,9 @@ This is the only reader of Ghostel's private `ghostel--process'."
    (t
     (let* ((recs (nowis-pi--buffer-records buf))
            (root (plist-get recs :root))
-           (subs (mapcar #'cdr (plist-get recs :subagents)))
+           (subs (seq-filter (lambda (rec)
+                               (memq (plist-get rec :state) nowis-pi--live-states))
+                             (mapcar #'cdr (plist-get recs :subagents))))
            (all (if root (cons root subs) subs))
            (best (car (sort (copy-sequence all)
                             (lambda (a b)
@@ -1008,7 +1017,7 @@ Ask first when SESSION is working or blocked: the restart interrupts it."
          (buf (nowis-pi--find-task-buffer remote name))
          (win (and buf (get-buffer-window buf t)))
          (state (plist-get (nowis-pi--effective-status buf) :state)))
-    (when (and (memq state '(working blocked))
+    (when (and (memq state nowis-pi--live-states)
                (not (y-or-n-p (format "Pi session `%s' is %s; restart it? "
                                       name state))))
       (user-error "Restart cancelled"))
