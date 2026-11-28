@@ -145,3 +145,5 @@ test:
 		-l $(LISP_DIR)/tests/nowis-pi-test.el -f ert-run-tests-batch-and-exit
 	@$(PYTHON) $(LISP_DIR)/tests/capsule-make-test.py
 	@$(PYTHON) $(LISP_DIR)/tests/capsule-update-test.py
+	@# org-sm is our own package: run its whole suite (ERT + node) too.
+	@EMACS="$(EMACS)" $(LIB_DIR)/org-sm/tests/run-tests.sh
