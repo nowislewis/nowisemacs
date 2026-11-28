@@ -2117,7 +2117,10 @@ New completed items are saved under "Done from capture" in Inbox
 #+end_src
 ** netron-xwidgets
 #+begin_src elisp
-(add-hook 'dired-mode-hook #'netron-xwidgets-enable)
+;; `netron-xwidgets-enable' is idempotent, so loading it once at startup is
+;; enough; the old dired-mode-hook ran on every dired buffer.
+(with-eval-after-load 'netron-xwidgets
+  (netron-xwidgets-enable))
 #+end_src
 ** ob-artist
 #+begin_src elisp

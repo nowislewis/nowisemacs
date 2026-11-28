@@ -206,14 +206,23 @@ With `C-u' (FORCE-FULL), disable weight slimming."
       (netron-xwidgets-open file current-prefix-arg)
     (funcall orig file wildcards)))
 
+(defvar netron-xwidgets--enabled nil
+  "Non-nil once `netron-xwidgets-enable' has installed its hooks and advice.
+`keymap-set' is idempotent, but `advice-add' is not: it stacks a new layer
+on every call, so re-enabling from `dired-mode-hook' would keep lengthening
+the `find-file' chain.")
+
 ;;;###autoload
 (defun netron-xwidgets-enable ()
-  "Enable Netron integration for Dired and `.onnx' files."
+  "Enable Netron integration for Dired and `.onnx' files.
+Safe to call repeatedly: the keymaps and advice are installed only once."
   (interactive)
-  (keymap-set dired-mode-map "C-c C-v" #'netron-xwidgets-open)
-  (with-eval-after-load 'mlir-mode
-    (keymap-set mlir-mode-map "C-c C-v" #'netron-xwidgets-open))
-  (advice-add 'find-file :around #'netron-xwidgets--find-file-a))
+  (unless netron-xwidgets--enabled
+    (setq netron-xwidgets--enabled t)
+    (keymap-set dired-mode-map "C-c C-v" #'netron-xwidgets-open)
+    (with-eval-after-load 'mlir-mode
+      (keymap-set mlir-mode-map "C-c C-v" #'netron-xwidgets-open))
+    (advice-add 'find-file :around #'netron-xwidgets--find-file-a)))
 
 (provide 'netron-xwidgets)
 ;;; netron-xwidgets.el ends here
