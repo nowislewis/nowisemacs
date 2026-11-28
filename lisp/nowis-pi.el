@@ -331,17 +331,23 @@ This is the only reader of Ghostel's private `ghostel--process'."
   (process-live-p (nowis-pi--buffer-process buf)))
 
 (defun nowis-pi--decode-activity (act)
-  "Convert an immune `pi-activity' record ACT into a canonical status plist."
+  "Convert an immune `pi-activity' record ACT into a canonical status plist.
+Its title reads PHASE|TAG|EPOCH; TAG may be empty, and a Pi running an
+older extension sends no EPOCH, so `:changed-at' is then nil."
   (when act
     (let* ((raw-title (or (plist-get act :title) ""))
-           (parts (split-string raw-title "|" t))
-           (phase (and (car parts) (intern-soft (car parts))))
-           (tag (cadr parts))
+           ;; Keep empty fields: an idle title is "idle||EPOCH".
+           (parts (split-string raw-title "|"))
+           (phase (intern-soft (car parts)))
+           (tag (nth 1 parts))
+           (epoch (nth 2 parts))
            (msg (plist-get act :msg)))
       (when (memq phase '(working blocked done idle))
         (list :state phase
               :app "pi"
-              :tag tag
+              :tag (and tag (not (string-empty-p tag)) tag)
+              :changed-at (and epoch (string-match-p "\\`[0-9]+\\'" epoch)
+                               (string-to-number epoch))
               :kind (and (eq phase 'blocked) 'question)
               :msg (and (not (member msg '("Idle" "idle" "working" "done"
                                            "Finished" "Interrupted")))
@@ -884,7 +890,9 @@ never move the columns.  `nowis-pi--name-width' caps it."
   "Format the single-line summary for session S, its name NAME-WIDTH wide.
 Include detail if SHOW-DETAIL is non-nil.  A remote session's row names
 its host, as the session key does, unless HOST-SHOWN says the view around
-it already does, as a host group in `*Pi Fleet*' does."
+it already does, as a host group in `*Pi Fleet*' does.  Beside the badge
+stands when Pi last changed its activity: the clock time if today, else
+the date, since a state may be long stale."
   (let* ((name (plist-get s :name))
          (remote (plist-get s :remote))
          (raw-cwd (plist-get s :cwd))
@@ -904,17 +912,30 @@ it already does, as a host group in `*Pi Fleet*' does."
          (badge (nowis-pi--state-badge (plist-get eff :state)
                                        (plist-get eff :kind)
                                        (and root (plist-get root :tag))))
+         (changed-at (and root (plist-get root :changed-at)))
+         (stamp (if changed-at
+                    (format-time-string
+                     (if (equal (format-time-string "%F" changed-at)
+                                (format-time-string "%F"))
+                         "%H:%M"
+                       "%m-%d")
+                     changed-at)
+                  ""))
          (detail (nowis-pi--session-detail s root))
-         (badge-col (+ 2 name-width 2)))
+         (badge-col (+ 2 name-width 2))
+         (stamp-col (+ badge-col 26)))
     ;; `:align-to' counts from the window's left edge, so every row of a view
     ;; lines up whatever its prefix (`▼ ' in the Fleet) and whatever pixel
     ;; width the font gives a badge's symbol.  Fields fit before the next stop
     ;; from a prefix of up to 2 columns.  The badge column stays fixed: its
-    ;; timer changes on every update and would shake the paths.
+    ;; timer changes on every update and would shake the paths.  A row with
+    ;; no time keeps the time column, blank, so its path still lines up.
     (concat (nowis-pi--fit-column (propertize name 'face 'bold) name-width)
             (propertize " " 'display `(space :align-to ,badge-col))
             (nowis-pi--fit-column badge 24)
-            (propertize " " 'display `(space :align-to ,(+ badge-col 26)))
+            (propertize " " 'display `(space :align-to ,stamp-col))
+            (propertize stamp 'face 'shadow)
+            (propertize " " 'display `(space :align-to ,(+ stamp-col 7)))
             (or host-tag "")
             (file-local-name abbr-cwd)
             (if (and show-detail detail)

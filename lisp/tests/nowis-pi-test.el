@@ -346,6 +346,65 @@ reset so assertions see stock `display-buffer' behavior."
       (should (string-prefix-p "Active\n" text))
       (should (string-match-p "quiet +❓ question" text)))))
 
+(defmacro nowis-pi-test--in-utc (&rest body)
+  "Run BODY with the local time zone set to UTC."
+  (declare (indent 0))
+  `(let ((old (getenv "TZ")))
+     (unwind-protect (progn (setenv "TZ" "UTC0") ,@body)
+       (setenv "TZ" old))))
+
+(defun nowis-pi-test--set-activity (buf title msg)
+  "Make Pi buffer BUF report a `pi-activity' record with TITLE and MSG."
+  (with-current-buffer buf
+    (setq-local ghostel-program-status
+                (list (list "pi-activity" :state 'idle :title title :msg msg)))))
+
+(defun nowis-pi-test--row-stops (text name)
+  "Return the `:align-to' stops on NAME's first row in Fleet TEXT."
+  (let* ((start (string-search (concat name " ") text))
+         (end (string-search "\n" text start)))
+    (cl-loop for pos from start below end
+             for display = (get-text-property pos 'display text)
+             when (eq (car-safe display) 'space)
+             collect (plist-get (cdr display) :align-to))))
+
+(ert-deftest nowis-pi-fleet-dates-an-older-activity-change ()
+  "An activity change from another day shows its date beside the badge."
+  (nowis-pi-test--with-sessions '(("busy" "idle"))
+    (nowis-pi-test--set-activity (car bufs) "working|21m4s (71)|1795786446"
+                                 "✓ bash: sleep 600")
+    (nowis-pi-test--in-utc
+      (should (string-search "busy ⚙ working 21m4s (71) 11-27 "
+                             (nowis-pi-fleet--render-content nil))))))
+
+(ert-deftest nowis-pi-fleet-times-a-change-from-today ()
+  "An activity change from today shows its clock time beside the badge."
+  (nowis-pi-test--with-sessions '(("busy" "idle"))
+    (nowis-pi-test--set-activity
+     (car bufs) (format "working|3s|%d" (truncate (float-time))) "▶ bash: ls")
+    (should (string-match-p "busy ⚙ working 3s [0-9][0-9]:[0-9][0-9] "
+                            (nowis-pi-fleet--render-content nil)))))
+
+(ert-deftest nowis-pi-fleet-reads-an-empty-tag-in-its-place ()
+  "An idle record with no turn tag still yields its time, not a bogus tag."
+  (nowis-pi-test--with-sessions '(("quiet" "idle"))
+    (nowis-pi-test--set-activity (car bufs) "idle||1795786446" "Interrupted")
+    (nowis-pi-test--in-utc
+      (let ((text (nowis-pi-fleet--render-content nil)))
+        (should (string-search "quiet ● idle 11-27 " text))
+        (should-not (string-search "1795786446" text))))))
+
+(ert-deftest nowis-pi-fleet-paths-line-up-with-and-without-a-time ()
+  "A Pi on the older extension sends no time; its path keeps the column."
+  (nowis-pi-test--with-sessions '(("dated" "idle") ("nodat" "idle"))
+    (nowis-pi-test--set-activity (nth 0 bufs) "working|3s|1795786446" "▶ ls")
+    (nowis-pi-test--set-activity (nth 1 bufs) "working|3s" "▶ ls")
+    (let ((text (nowis-pi-fleet--render-content nil)))
+      (should (string-search "nodat ⚙ working 3s  " text))
+      ;; Names are 5 wide: badge at 9, time at 35, path at 42.
+      (should (equal (nowis-pi-test--row-stops text "dated") '(9 35 42)))
+      (should (equal (nowis-pi-test--row-stops text "nodat") '(9 35 42))))))
+
 (ert-deftest nowis-pi-fleet-refresh-keeps-point-on-its-session ()
   "A shrinking \"Active\" section must not slide point onto another session."
   (nowis-pi-test--with-sessions '(("busy" "working|3s") ("quiet" "idle"))
