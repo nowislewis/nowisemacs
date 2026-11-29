@@ -20,7 +20,7 @@
 (declare-function denote-get-path-by-id "denote" (id))
 (defvar nowis/gtd-dir)
 
-;;;; ---- 战线导航与子标题进度展示 ---------------------------------------------
+;;;; ---- 战线导航与聚焦恢复 ---------------------------------------------------
 
 ;;;###autoload
 (defun nowis/center-header (text)
@@ -31,58 +31,14 @@
 
 ;;;###autoload
 (defun nowis/agenda-goto-project ()
-  "Jump from the current Agenda entry to its level-2 project heading."
+  "Jump from the current Agenda entry to its enclosing project heading."
   (interactive)
   (org-agenda-goto)
-  (while (> (org-current-level) 2)
-    (org-up-heading-safe))
+  (while (and (> (org-current-level) 1)
+              (org-up-heading-safe)
+              (org-get-todo-state)))
   (org-fold-show-children)
   (recenter-top-bottom 2))
-
-(defun nowis/gtd--latest-subheading ()
-  "Return a one-line progress summary from the current task body.
-Prefer the first unchecked checkbox item; otherwise use the last body line."
-  (save-excursion
-    (org-back-to-heading t)
-    (let ((end (min (save-excursion (org-end-of-subtree t t))
-                    (save-excursion (or (outline-next-heading) (point-max)))))
-          unchecked
-          last)
-      (org-end-of-meta-data t)
-      (while (< (point) end)
-        (let ((line (string-trim (buffer-substring-no-properties
-                                  (line-beginning-position)
-                                  (line-end-position)))))
-          (unless (or (string-empty-p line) (string-prefix-p "#" line))
-            (if (and (null unchecked)
-                     (string-match "\\`[-+*][ \t]+\\[ \\][ \t]*\\(.*\\)" line))
-                (setq unchecked (string-trim (match-string 1 line)))
-              (setq last (string-trim
-                          (replace-regexp-in-string
-                           "\\`[-+*][ \t]+\\(?:\\[[X-]\\][ \t]*\\)?" "" line))))))
-        (forward-line 1))
-      (when-let* ((text (or unchecked last))
-                  ((not (string-empty-p text))))
-        (truncate-string-to-width text 88 nil nil "…")))))
-
-;;;###autoload
-(defun nowis/gtd-agenda-show-progress ()
-  "Display the latest subheading under STARTED and NEXT items in Agenda."
-  (remove-overlays (point-min) (point-max) 'nowis-gtd-progress t)
-  (save-excursion
-    (goto-char (point-min))
-    (while (not (eobp))
-      (when-let* ((marker (org-get-at-bol 'org-hd-marker))
-                  ((marker-buffer marker))
-                  ((equal (org-get-at-bol 'type) "todo"))
-                  ((member (org-get-at-bol 'todo-state) '("STARTED" "NEXT")))
-                  (prog (org-with-point-at marker (nowis/gtd--latest-subheading)))
-                  (ov (make-overlay (line-beginning-position) (line-end-position))))
-        (overlay-put ov 'evaporate t)
-        (overlay-put ov 'nowis-gtd-progress t)
-        (overlay-put ov 'after-string
-                     (propertize (concat "\n    ↳ " prog) 'face 'shadow)))
-      (forward-line 1))))
 
 ;;;###autoload
 (defun nowis/gtd-open-issues ()
@@ -93,12 +49,6 @@ Prefer the first unchecked checkbox item; otherwise use the last body line."
     (unless file
       (user-error "Issues note not found: Denote identifier 20260818T204929"))
     (find-file file)))
-
-;;;###autoload
-(defun nowis/gtd-open-agenda ()
-  "Open the native Agenda dispatcher using the configured file list."
-  (interactive)
-  (call-interactively #'org-agenda))
 
 (defun nowis/gtd-focus-task ()
   "Narrow to the selected Org task without changing its state or windows.
@@ -115,7 +65,7 @@ From Agenda, visit the original entry first.  Use `widen' to leave focus."
 
 ;;;###autoload
 (defun nowis/gtd-resume-task (&optional arg)
-  "Switch to an active STARTED or NEXT task, showing its latest subheading.
+  "Switch to an unblocked STARTED or NEXT leaf task.
 With prefix ARG or when multiple active tasks exist, prompt to choose.
 When no task is active, open the grouped task Agenda."
   (interactive "P")
@@ -123,15 +73,14 @@ When no task is active, open the grouped task Agenda."
     (org-map-entries
      (lambda ()
        (let ((state (org-get-todo-state)))
-         (when (member state '("STARTED" "NEXT"))
-           (let ((prog (nowis/gtd--latest-subheading)))
-             (push (cons (concat (format "%-7s [%s] %s"
-                                         state
-                                         (org-get-category)
-                                         (org-get-heading t t t t))
-                                 (if prog (format "  ↳ %s" prog) ""))
-                         (point-marker))
-                   tasks)))))
+         (when (and (member state '("STARTED" "NEXT"))
+                    (not (org-entry-blocked-p)))
+           (push (cons (format "%-7s [%s] %s"
+                               state
+                               (org-get-category)
+                               (org-get-heading t t t t))
+                       (point-marker))
+                 tasks))))
      nil 'agenda)
     (setq tasks (nreverse tasks))
     (if (null tasks)

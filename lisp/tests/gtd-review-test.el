@@ -93,9 +93,11 @@
       (when (get-buffer "*Review by Project*") (kill-buffer "*Review by Project*"))
       (delete-file file))))
 
-(ert-deftest gtd-active-focus-shows-latest-subheading-overlay ()
+(ert-deftest gtd-active-focus-hides-blocked-parents-and-resumes-leaf ()
   (let* ((file (make-temp-file "gtd-active-tree-" nil ".org"))
          (org-todo-keywords '((sequence "TODO(t)" "NEXT(n)" "STARTED(s)" "WAIT(w)" "|" "AXED(a)" "DONE(d)")))
+         (org-enforce-todo-dependencies t)
+         (org-agenda-dim-blocked-tasks 'invisible)
          (org-agenda-files (list file))
          (org-agenda-custom-commands
           '(("g" "Task Agenda"
@@ -112,18 +114,24 @@
                      "*** llm 支持\n"
                      ":PROPERTIES:\n:CATEGORY: llm 支持\n:END:\n"
                      "**** STARTED iree 开发\n"
-                     "- [2026-10-23 Fri 17:03] iree 应该大部分都可以了\n"
-                     "**** NEXT 交付一轮最新 isa 的 modelbin\n")))
+                     "***** STARTED 理清楚架构定义 IR\n"
+                     "***** WAIT @dv 周四反馈结果\n")))
           (with-current-buffer (find-file-noselect file)
             (org-mode))
-          (let ((org-agenda-finalize-hook (list #'nowis/gtd-agenda-show-progress)))
-            (org-agenda nil "g")
-            (with-current-buffer org-agenda-buffer
-              (let ((ovs (overlays-in (point-min) (point-max))))
-                (should (= (length ovs) 1))
-                (should (string-match-p
-                         "↳ \\[2026-10-23 Fri 17:03\\] iree 应该大部分都可以了"
-                         (overlay-get (car ovs) 'after-string)))))))
+          (org-agenda nil "g")
+          (with-current-buffer org-agenda-buffer
+            (goto-char (point-min))
+            (re-search-forward "iree 开发")
+            (should (eq (get-text-property (line-beginning-position) 'invisible)
+                        'org-filtered))
+            (goto-char (point-min))
+            (re-search-forward "理清楚架构定义 IR")
+            (should-not (get-text-property (line-beginning-position) 'invisible))
+            (beginning-of-line)
+            (nowis/agenda-goto-project)
+            (should (equal (org-get-heading t t t t) "llm 支持")))
+          (nowis/gtd-resume-task)
+          (should (equal (org-get-heading t t t t) "理清楚架构定义 IR")))
       (when (get-file-buffer file) (kill-buffer (get-file-buffer file)))
       (when (get-buffer "*Org Agenda*") (kill-buffer "*Org Agenda*"))
       (delete-file file))))

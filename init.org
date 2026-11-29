@@ -417,7 +417,7 @@ Maybe I should add a new state.
     ("j" "Today's Journal" (lambda () (interactive) (call-interactively #'denote-journal-new-or-existing-entry)))
     ""
     "Agenda"
-    ("a" "Agenda" (lambda () (interactive) (call-interactively #'nowis/gtd-open-agenda)))
+    ("a" "Agenda" (lambda () (interactive) (call-interactively #'org-agenda)))
     ("A" "Archive" (lambda () (interactive) (call-interactively #'org-archive-subtree)))]
    ["capture"
     ("c" "capture" (lambda () (interactive) (call-interactively #'org-capture)))
@@ -1895,8 +1895,7 @@ Borrowed from https://github.com/rougier/emacs-GTD
 ;; Files
 (setq org-agenda-files
       (mapcar (lambda (name) (expand-file-name name nowis/gtd-dir))
-              '("action.org" "inbox.org" "agenda.org"
-                "20230403T125743--reading-lists.org")))
+              '("action.org" "inbox.org" "agenda.org")))
 (setq org-refile-files
       (mapcar (lambda (name) (expand-file-name name nowis/gtd-dir))
               '("action.org" "20251201T112101--incubate.org0")))
@@ -1916,7 +1915,7 @@ Borrowed from https://github.com/rougier/emacs-GTD
   (:when-loaded
     (setq org-capture-templates
           `(("i" "Inbox" entry (file "gtd/inbox.org")
-             ,(concat "* TODO [#C] %?\n"
+             ,(concat "* TODO %?\n"
                       ":PROPERTIES:\n:CREATED: %U\n:END:\n"))))
     ))
 #+end_src
@@ -1924,23 +1923,17 @@ Borrowed from https://github.com/rougier/emacs-GTD
 #+begin_src elisp
 (setup org
   (:when-loaded
-    (setopt org-refile-use-outline-path t)
-    (setopt org-outline-path-complete-in-steps nil)
+    (setopt org-refile-use-outline-path t
+            org-outline-path-complete-in-steps nil
+            org-refile-target-verify-function
+            (lambda () (not (org-entry-is-done-p))))
     (setq org-refile-targets
-          '((org-refile-files :maxlevel 3)))
-   (setopt org-refile-target-verify-function
-         ;; 排除自身或任一祖先带 TODO 的标题
-         (lambda ()
-           (save-excursion
-             (cl-loop always (not (org-get-todo-state))
-                      while (org-up-heading-safe)))))
-    ))
+          '((org-refile-files :maxlevel 5)))))
 #+end_src
 *** agenda
 #+begin_src elisp
 (with-eval-after-load 'org-agenda
-  (keymap-set org-agenda-mode-map "P" #'nowis/agenda-goto-project)
-  (add-hook 'org-agenda-finalize-hook #'nowis/gtd-agenda-show-progress))
+  (keymap-set org-agenda-mode-map "P" #'nowis/agenda-goto-project))
 
 ;;; ─── 显示格式 ───
 (setq org-agenda-prefix-format
@@ -1976,11 +1969,10 @@ Borrowed from https://github.com/rougier/emacs-GTD
           (todo "STARTED|NEXT"
                 ((org-agenda-overriding-header
                   (nowis/center-header "Active Focus (STARTED & NEXT)"))
-                 (org-agenda-dim-blocked-tasks t)
                  (org-agenda-sorting-strategy
                   '(category-keep todo-state-down priority-down))))))
 
-        ("G" "Panorama Agenda (All Projects / Inbox / Reading)"
+        ("G" "Panorama Agenda (All Projects & Inbox)"
          ((agenda ""
                   ((org-agenda-overriding-header (nowis/center-header "Today's Schedule"))
                    (org-agenda-span 'day)
@@ -1989,7 +1981,6 @@ Borrowed from https://github.com/rougier/emacs-GTD
           (todo "STARTED|NEXT"
                 ((org-agenda-overriding-header
                   (nowis/center-header "Active Focus (STARTED & NEXT)"))
-                 (org-agenda-dim-blocked-tasks t)
                  (org-agenda-sorting-strategy
                   '(category-keep todo-state-down priority-down))))
           (todo "WAIT"
@@ -1999,14 +1990,12 @@ Borrowed from https://github.com/rougier/emacs-GTD
                       (org-agenda-skip-function '(org-agenda-skip-entry-if 'scheduled))
                       (org-agenda-sorting-strategy
                        '(category-keep priority-down timestamp-up todo-state-up))))
-          (tags-todo "inbox"
-                     ((org-agenda-overriding-header (nowis/center-header "Inbox"))
-                      (org-agenda-sorting-strategy
-                       '(category-keep priority-down timestamp-up todo-state-up))))
-          (tags-todo "reading"
-                     ((org-agenda-overriding-header (nowis/center-header "Reading Tasks"))
-                      (org-agenda-sorting-strategy
-                       '(category-keep priority-down timestamp-up todo-state-up))))))))
+          (tags "inbox+LEVEL=1/-DONE-AXED"
+                ((org-agenda-overriding-header (nowis/center-header "Inbox"))
+                 (org-agenda-skip-function
+                  '(org-agenda-skip-entry-if 'regexp "\\`\\*+ +Done from capture\\b"))
+                 (org-agenda-sorting-strategy
+                  '(category-keep priority-down timestamp-up todo-state-up))))))))
 
 ;;; ─── Clock 设置 ─────────
 (setq org-agenda-clockreport-parameter-plist
