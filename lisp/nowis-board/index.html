@@ -188,7 +188,11 @@
       exportToSvg
     } = ExcalidrawLib;
 
-    const boardFile = new URLSearchParams(window.location.search).get("file") || "";
+    const pageParams = new URLSearchParams(window.location.search);
+    const boardFile = pageParams.get("file") || "";
+    // Every /api/ request must echo the per-server token Emacs put in our URL.
+    const apiUrl = (path, query = {}) =>
+      `${path}?${new URLSearchParams({ ...query, token: pageParams.get("token") || "" })}`;
     const statusEl = document.getElementById("nowis-status");
     const overlayRoot = createRoot(document.getElementById("overlay-layer"));
 
@@ -209,7 +213,7 @@
 
     async function visitInEmacs(link) {
       if (!link) return;
-      await fetch(`/api/visit?link=${encodeURIComponent(link)}`);
+      await fetch(apiUrl("/api/visit", { link }));
       flashStatus(`Emacs → ${link}`);
     }
 
@@ -292,6 +296,7 @@
     function App() {
       const apiRef = useRef(null);
       const [initialData, setInitialData] = useState(null);
+      const [excalidrawApi, setExcalidrawApi] = useState(null);
       const cardsRef = useRef({});
       const saveTimerRef = useRef(null);
       const lastVersionRef = useRef(-1);
@@ -313,7 +318,7 @@
         if (!link || cardsRef.current[link] || pendingLinksRef.current.has(link)) return;
         pendingLinksRef.current.add(link);
         try {
-          const res = await fetch(`/api/card?link=${encodeURIComponent(link)}`);
+          const res = await fetch(apiUrl("/api/card", { link }));
           if (res.ok) {
             cardsRef.current = { ...cardsRef.current, [link]: await res.json() };
             renderOverlay();
@@ -324,7 +329,7 @@
       }, [renderOverlay]);
 
       useEffect(() => {
-        fetch(`/api/board?file=${encodeURIComponent(boardFile)}`)
+        fetch(apiUrl("/api/board", { file: boardFile }))
           .then((r) => r.json())
           .then((payload) => {
             if (payload.title) document.title = `${payload.title} — Nowis Board`;
@@ -336,8 +341,11 @@
           });
       }, []);
 
+      // Connect only once the Excalidraw API exists: Emacs flushes queued
+      // insert/promote events on connect, and they need a live scene.
       useEffect(() => {
-        const es = new EventSource(`/api/events?file=${encodeURIComponent(boardFile)}`);
+        if (!excalidrawApi) return undefined;
+        const es = new EventSource(apiUrl("/api/events", { file: boardFile }));
         es.addEventListener("cards", (ev) => {
           cardsRef.current = { ...cardsRef.current, ...JSON.parse(ev.data) };
           renderOverlay();
@@ -403,7 +411,7 @@
           flashStatus(`Promoted → ${link}`);
         });
         return () => es.close();
-      }, [renderOverlay]);
+      }, [renderOverlay, excalidrawApi]);
 
       const scheduleSave = useCallback((elements, appState, files) => {
         const selectedIds = Object.keys(appState.selectedElementIds || {}).filter(
@@ -432,7 +440,7 @@
               }
             } catch (_) {}
           }
-          await fetch(`/api/save?file=${encodeURIComponent(boardFile)}`, {
+          await fetch(apiUrl("/api/save", { file: boardFile }), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ sceneJson, selectedIds, svg })
@@ -445,6 +453,7 @@
       return React.createElement(Excalidraw, {
         excalidrawAPI: (api) => {
           apiRef.current = api;
+          setExcalidrawApi(api);
           setTimeout(() => {
             const els = api.getSceneElements();
             if (els && els.length > 0) {

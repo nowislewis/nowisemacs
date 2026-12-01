@@ -368,6 +368,8 @@ Maybe I should add a new state.
     ("w o" "open board" nowis-board-open)
     ("w a" "add heading/note" nowis-board-add-here)
     ("w p" "promote draft" nowis-board-promote)
+    ("w r" "boards citing note" nowis-board-boards-referencing)
+    ("w x" "board to outline" nowis-board-to-outline)
     ]
    ["bib"
     ("a" "citar-add-file" citar-add-file-to-library)
