@@ -785,7 +785,7 @@ pre-fills the spec prompt."
   "Launch a shell or an arbitrary CLI command in a `dtach' session.
 With prefix argument REMOTE-HOST, first pick a remote TRAMP host."
   (interactive "P")
-  (nowis-pi-new remote-host "! "))
+  (nowis-pi-new remote-host nil))
 
 (defun nowis-pi--session-id (s)
   "Return the Pi conversation UUID live in session S, or nil.
