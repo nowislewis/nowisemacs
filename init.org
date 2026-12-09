@@ -2152,7 +2152,7 @@ New completed items are saved under "Done from capture" in Inbox
 ** emureader
 PDF/EPUB viewer on a MuPDF dynamic module.  Pages are images, so text for
 extraction comes from `org-sm-capture-page' (mutool text layer, then OCR).
-#+begin_src elisp
+#+begin_src elisp :tangle no
 (setup emureader
   (:autoload emureader-mode)
   (add-to-list 'auto-mode-alist '("\\.pdf\\'" . emureader-mode))
