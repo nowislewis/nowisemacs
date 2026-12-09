@@ -443,5 +443,91 @@ In its own host group the header already names it."
       (should (string-match-p "^▼ deploy +✓ done 5s +~/$"
                               (substring text group))))))
 
+(defmacro nowis-pi-test--with-terminal (dir &rest body)
+  "Run BODY in a fresh Pi terminal buffer `term' whose directory is DIR.
+`run-at-time' runs at once; `ghostel-exec' and `display-buffer' are fakes
+recording into `exec-calls' (name program args directory) and `displays'."
+  (declare (indent 1))
+  `(let ((term (generate-new-buffer " *Pi inspector test*"))
+         (exec-calls nil)
+         (displays nil))
+     (unwind-protect
+         (with-current-buffer term
+           (setq major-mode 'ghostel-mode
+                 ghostel-identity (nowis-pi--task-identity nil "test" "pi")
+                 default-directory ,dir)
+           (cl-letf (((symbol-function 'run-at-time)
+                      (lambda (_secs _repeat function) (funcall function)))
+                     ((symbol-function 'nowis-pi--buffer-attached-p)
+                      (lambda (_) nil))
+                     ((symbol-function 'ghostel-exec)
+                      (lambda (buf program args &rest _)
+                        (push (list (buffer-name buf) program args
+                                    (buffer-local-value 'default-directory buf))
+                              exec-calls)))
+                     ((symbol-function 'display-buffer)
+                      (lambda (buf &optional action)
+                        (push (cons buf action) displays)
+                        nil)))
+             ,@body))
+       (kill-buffer term))))
+
+(defconst nowis-pi-test--runner
+  "/home/u/.pi/agent/npm/node_modules/pi-subagents/inspector-runner.mjs")
+
+(ert-deftest nowis-pi-inspector-runs-the-runner-and-shows-its-buffer ()
+  "The runner starts as given, and `display-buffer' alone decides placement."
+  (nowis-pi-test--with-terminal "/tmp/"
+    (nowis-pi-open-inspector "01a1ca0b" "false" "/usr/bin/node" nowis-pi-test--runner
+                             "--run-id" "01a1ca0b-54d4" "--allow-steer" "true")
+    (should (equal exec-calls
+                   `(("*pi-inspect:01a1ca0b*" "/usr/bin/node"
+                      (,nowis-pi-test--runner "--run-id" "01a1ca0b-54d4"
+                                              "--allow-steer" "true")
+                      "/tmp/"))))
+    (should (equal (mapcar (lambda (d) (buffer-name (car d))) displays)
+                   '("*pi-inspect:01a1ca0b*")))
+    (should-not (cdr (car displays)))))
+
+(ert-deftest nowis-pi-inspector-selects-its-window-only-when-asked ()
+  (dolist (case '(("true" . t) ("false" . nil)))
+    (nowis-pi-test--with-terminal "/tmp/"
+      (let (selected)
+        (cl-letf (((symbol-function 'display-buffer) (lambda (&rest _) 'pane))
+                  ((symbol-function 'select-window) (lambda (w) (setq selected w))))
+          (nowis-pi-open-inspector "k" (car case) "node" nowis-pi-test--runner))
+        (should (eq (and selected t) (cdr case)))))))
+
+(ert-deftest nowis-pi-inspector-reuses-a-live-runner ()
+  "Showing again must not spawn a second runner for the same key."
+  (nowis-pi-test--with-terminal "/tmp/"
+    (cl-letf (((symbol-function 'nowis-pi--buffer-attached-p) (lambda (_) t)))
+      (nowis-pi-open-inspector "k" "false" "node" nowis-pi-test--runner))
+    (should-not exec-calls)
+    (should (= (length displays) 1))))
+
+(ert-deftest nowis-pi-inspector-spawns-on-the-terminals-host ()
+  "A TRAMP terminal's inspector buffer inherits its remote directory."
+  (nowis-pi-test--with-terminal "/ssh:tmp:/home/u/project/"
+    (nowis-pi-open-inspector "01a1ca0b.0" "true" "node" nowis-pi-test--runner)
+    (should (equal (nth 3 (car exec-calls)) "/ssh:tmp:/home/u/project/"))))
+
+(ert-deftest nowis-pi-inspector-refuses-anything-but-the-packaged-runner ()
+  "Terminal output can be forged, so it never picks the program to run."
+  (nowis-pi-test--with-terminal "/tmp/"
+    (nowis-pi-open-inspector "k" "true" "/bin/sh" nowis-pi-test--runner)
+    (nowis-pi-open-inspector "k" "true" "node" "/tmp/evil.mjs")
+    (nowis-pi-open-inspector "k" "true" "node" "/tmp/pi-subagents/inspector-runner.mjs.evil")
+    (should-not exec-calls))
+  (let ((plain (generate-new-buffer " *not a Pi terminal*")))
+    (unwind-protect
+        (with-current-buffer plain
+          (cl-letf (((symbol-function 'ghostel-exec)
+                     (lambda (&rest _) (ert-fail "Not a Pi terminal")))
+                    ((symbol-function 'run-at-time)
+                     (lambda (_s _r function) (funcall function))))
+            (nowis-pi-open-inspector "k" "true" "node" nowis-pi-test--runner)))
+      (kill-buffer plain))))
+
 (provide 'nowis-pi-test)
 ;;; nowis-pi-test.el ends here

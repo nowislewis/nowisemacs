@@ -465,6 +465,44 @@ session's inner script reported a clean end."
     (nowis-pi--schedule-fleet-refresh)))
 
 
+;;;; Inspector Panes for Async Subagent Runs
+
+(defconst nowis-pi--inspector-runner-regexp "/pi-subagents/inspector-runner\\.mjs\\'"
+  "Shape of the one script `nowis-pi-open-inspector' agrees to run.")
+
+(defun nowis-pi-open-inspector (key focus program runner &rest args)
+  "Show the read-only inspector for async run KEY, placed by `display-buffer'.
+Called from a Pi terminal through `ghostel-eval-cmds' (`pi-inspect'), so
+every argument is a string: FOCUS is \"true\" to select the pane, and
+PROGRAM RUNNER ARGS... is the command pi-subagents gave the extension.
+The bytes come from terminal output, which a prompt-injected file can
+forge, so only `node' running pi-subagents' own runner is accepted.
+`ghostel-exec' spawns on the terminal's host, so a TRAMP session's runner
+runs on its own machine.
+
+Hiding the pane keeps the runner alive for the next call; `kill-buffer'
+releases it.  The runner has no quit key: a typed line is sent to the
+running subagent as steering, so `q' RET does not quit."
+  (when (and (nowis-pi--task-buffer-p (current-buffer))
+             (equal (file-name-nondirectory program) "node")
+             (string-match-p nowis-pi--inspector-runner-regexp runner))
+    (let ((dir default-directory)
+          (argv (cons runner args)))
+      ;; Spawning from here would nest one terminal's VT parser inside another's.
+      (run-at-time
+       0 nil
+       (lambda ()
+         (let ((buf (get-buffer-create (format "*pi-inspect:%s*" key))))
+           (unless (nowis-pi--buffer-attached-p buf)
+             (with-current-buffer buf
+               (erase-buffer)
+               (setq default-directory dir)
+               (ghostel-exec buf program argv)))
+           (when-let* ((window (display-buffer buf))
+                       ((equal focus "true")))
+             (select-window window))))))))
+
+
 ;;;; Spawning, Reattaching & Exit Cleanup
 
 (defconst nowis-pi--outer-script
@@ -1445,6 +1483,8 @@ drop a tracked remote host instead."
   "Hook Pi sessions into Ghostel status updates and `consult-buffer'.
 `init.org' calls this once `nowis-pi' is loaded."
   (add-hook 'ghostel-program-status-functions #'nowis-pi--on-status-change)
+  (setf (alist-get "pi-inspect" ghostel-eval-cmds nil nil #'equal)
+        '(nowis-pi-open-inspector))
   (add-hook 'ghostel-exit-functions #'nowis-pi--on-buffer-exit)
   (add-hook 'kill-buffer-hook #'nowis-pi--on-kill-buffer)
   ;; Wait for the defcustom: adding first would drop its default sources.
