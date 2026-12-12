@@ -888,7 +888,7 @@ the recorded resume command."
    "if ! dtach -p \"$s\"</dev/null >/dev/null 2>&1;then rm -f \"$s\";fi;"
    "unset NOWIS_PI_META;"
    "export INSIDE_EMACS=ghostel PI_COMPANION_MODE=side PI_COMPANION_TARGET=\"$tk\";"
-   "dtach -A \"$s\" -e \"$(printf '\\035')\" -r winch \"$@\" --continue --session-dir \"$sd\";r=$?;"
+   "dtach -A \"$s\" -e \"$(printf '\\035')\" -r winch \"$@\" --session-dir \"$sd\";r=$?;"
    "if [ \"$r\" -eq 0 ]&&! dtach -p \"$s\"</dev/null >/dev/null 2>&1;then rm -f \"$s\";fi;"
    "exit $r")
   "Inner script for companion side-chat sessions under `dtach'.
