@@ -1244,7 +1244,8 @@ Jump anywhere in the world
   (keymap-global-set "M-`" #'ghostel-project)
   (:when-loaded
     (require 'nowis-ghostel)
-    (nowis-ghostel-setup)))
+    (nowis-ghostel-setup)
+    (keymap-set ghostel-mode-map "C-c s" #'nowis-pi-side)))
 #+end_src
 ** pi fleet
 #+begin_src elisp

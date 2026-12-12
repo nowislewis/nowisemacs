@@ -529,5 +529,190 @@ recording into `exec-calls' (name program args directory) and `displays'."
             (nowis-pi-open-inspector "k" "true" "node" nowis-pi-test--runner)))
       (kill-buffer plain))))
 
+(ert-deftest nowis-pi-side-displays-before-exec-uses-allowlist-and-stays-out-of-fleet ()
+  "Side-chat displays first, runs read-only allowlist, and is never a Fleet task."
+  (nowis-pi-test--with-socket-dir dir
+    (nowis-pi-test--write-manifest dir "work" "/tmp/proj")
+    (let* ((events nil)
+           (exec-args nil)
+           (exec-id nil)
+           (session (list :name "work" :remote nil :cwd "/tmp/proj/"
+                          :sock (expand-file-name "work.sock" dir)))
+           (buf nil))
+      (unwind-protect
+          (cl-letf (((symbol-function 'executable-find) (lambda (_) "/usr/bin/dtach"))
+                    ((symbol-function 'ghostel-mode) (lambda () (setq major-mode 'ghostel-mode)))
+                    ((symbol-function 'nowis-pi--buffer-attached-p) (lambda (_) nil))
+                    ((symbol-function 'display-buffer)
+                     (lambda (b &rest _) (push (cons 'display (buffer-name b)) events) nil))
+                    ((symbol-function 'ghostel-exec)
+                     (lambda (b _prog args &optional id)
+                       (push (cons 'exec (buffer-name b)) events)
+                       (setq exec-args args
+                             exec-id id))))
+            (setq buf (nowis-pi-side session))
+            (should (equal (nreverse events)
+                           '((display . "*pi-side:work*")
+                             (exec . "*pi-side:work*"))))
+            (should-not (nowis-pi--task-buffer-p buf))
+            (should (nowis-pi--side-buffer-p buf))
+            (should (eq (alist-get 'kind exec-id) 'pi-side))
+            (should (member "--tools" exec-args))
+            (should (member nowis-pi-side-tools exec-args))
+            (should (member "--no-mcp" exec-args))
+            (should-not (member "--exclude-tools" exec-args))
+            (should (equal (alist-get 'main-sock exec-id)
+                           (concat dir "work.sock"))))
+        (when (buffer-live-p buf) (kill-buffer buf))))))
+
+(ert-deftest nowis-pi-side-survives-main-session-rename-without-splitting ()
+  "Renaming the main session keeps reusing the same side buffer by spawn-sock."
+  (nowis-pi-test--with-socket-dir dir
+    ;; Simulate a session originally spawned as `old' and renamed to `new':
+    ;; `new.cwd' line 2 still records `old.sock'.
+    (with-temp-file (expand-file-name "new.cwd" dir)
+      (insert "/tmp/proj\n" dir "old.sock\n\nbash\n"))
+    (let* ((spawn-sock (concat dir "old.sock"))
+           (existing (generate-new-buffer "*pi-side:old*"))
+           (exec-called nil)
+           (session (list :name "new" :remote nil :cwd "/tmp/proj/"
+                          :sock (expand-file-name "new.sock" dir))))
+      (unwind-protect
+          (progn
+            (with-current-buffer existing
+              (setq major-mode 'ghostel-mode
+                    ghostel-identity (nowis-pi--side-identity nil spawn-sock)))
+            (cl-letf (((symbol-function 'nowis-pi--buffer-attached-p)
+                       (lambda (b) (eq b existing)))
+                      ((symbol-function 'display-buffer) (lambda (&rest _) nil))
+                      ((symbol-function 'ghostel-exec)
+                       (lambda (&rest _) (setq exec-called t))))
+              (let ((got (nowis-pi-side session)))
+                (should (eq got existing))
+                (should-not exec-called)
+                (should (equal (buffer-name existing) "*pi-side:new*")))))
+        (when (buffer-live-p existing) (kill-buffer existing))))))
+
+(ert-deftest nowis-pi-side-spawns-on-tramp-host-and-binds-fleet-keys ()
+  "A TRAMP session spawns its side-chat on the same remote host."
+  (let* ((exec-dir nil)
+         (exec-args nil)
+         (session (list :name "cloud-job"
+                        :remote "/ssh:cloud:"
+                        :cwd "/ssh:cloud:/home/u/repo/"
+                        :sock "/ssh:cloud:/home/u/.local/share/nowis-pi/sockets/cloud-job.sock"))
+         (buf nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'nowis-pi--read-meta)
+                   (lambda (_r _n)
+                     '(:cwd "/ssh:cloud:/home/u/repo/"
+                            :argv-sock "/home/u/.local/share/nowis-pi/sockets/cloud-job.sock")))
+                  ((symbol-function 'ghostel-mode) (lambda () (setq major-mode 'ghostel-mode)))
+                  ((symbol-function 'nowis-pi--buffer-attached-p) (lambda (_) nil))
+                  ((symbol-function 'display-buffer) (lambda (&rest _) nil))
+                  ((symbol-function 'ghostel-exec)
+                   (lambda (b _prog args &rest _)
+                     (setq exec-dir (buffer-local-value 'default-directory b)
+                           exec-args args))))
+          (setq buf (nowis-pi-side session))
+          (should (equal exec-dir "/ssh:cloud:/home/u/repo/"))
+          (should (member "/home/u/repo/" exec-args))
+          (should (member "/home/u/.local/share/nowis-pi/sockets/cloud-job.sock" exec-args))
+          (should (eq (keymap-lookup nowis-pi-fleet-mode-map "s") #'nowis-pi-side))
+          (should (eq (keymap-lookup nowis-pi-fleet-mode-map "S") #'nowis-pi-restart))
+          (should-not (keymap-lookup nowis-pi-fleet-mode-map "b")))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
+(ert-deftest nowis-pi-side-inside-side-buffer-stays-put ()
+  "Calling `nowis-pi-side' inside a side-chat stays there without prompting."
+  (let ((side-buf (generate-new-buffer "*pi-side:stay*")))
+    (unwind-protect
+        (with-current-buffer side-buf
+          (setq major-mode 'ghostel-mode
+                ghostel-identity (nowis-pi--side-identity nil "/tmp/work.sock"))
+          (cl-letf (((symbol-function 'nowis-pi--current-session)
+                     (lambda () (ert-fail "Must not re-resolve session from cwd"))))
+            (should (eq (nowis-pi-side) side-buf))))
+      (when (buffer-live-p side-buf) (kill-buffer side-buf)))))
+
+(ert-deftest nowis-pi-side-kill-covers-side-buffer-context-and-scan-branches ()
+  "All three branches of `nowis-pi-side-kill' work and declined prompts stop."
+  (let* ((main-key "/home/u/.local/share/nowis-pi/sockets/work.sock")
+         (hash (nowis-pi--side-key-hash main-key))
+         (sock-base (concat hash ".sock"))
+         (side-buf (generate-new-buffer "*pi-side:work*"))
+         (killed nil))
+    (unwind-protect
+        (progn
+          ;; Branch 1: inside a side-chat buffer.
+          (with-current-buffer side-buf
+            (setq major-mode 'ghostel-mode
+                  ghostel-identity (nowis-pi--side-identity nil main-key))
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
+                      ((symbol-function 'nowis-pi--terminate-side-sock)
+                       (lambda (r s) (push (cons r s) killed))))
+              (nowis-pi-side-kill)))
+          (should (equal killed `((nil . ,sock-base))))
+
+          ;; Branch 2: session at Fleet point — answering "no" must NOT fall through to scan.
+          (setq killed nil)
+          (let ((session (list :name "work" :remote nil :cwd "/tmp/proj/"
+                               :sock main-key)))
+            (with-temp-buffer
+              (insert (propertize "work" 'nowis-pi-session session))
+              (goto-char (point-min))
+              (cl-letf (((symbol-function 'nowis-pi--read-meta)
+                         (lambda (_r _n) `(:argv-sock ,main-key)))
+                        ((symbol-function 'yes-or-no-p) (lambda (_) nil))
+                        ((symbol-function 'completing-read)
+                         (lambda (&rest _) (ert-fail "Must not fall through to socket scan")))
+                        ((symbol-function 'nowis-pi--terminate-side-sock)
+                         (lambda (r s) (push (cons r s) killed))))
+                (nowis-pi-side-kill)))
+            (should-not killed))
+
+          ;; Branch 3: fallback socket directory scan outside any session.
+          (let* ((scan-dir (file-name-as-directory (make-temp-file "side-scan" t)))
+                 (nowis-pi--side-dtach-directory (directory-file-name scan-dir)))
+            (unwind-protect
+                (progn
+                  (with-temp-file (expand-file-name "abcdef123456.sock" scan-dir) (insert ""))
+                  (with-temp-buffer
+                    (setq default-directory "/tmp/")
+                    (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "abcdef123456.sock"))
+                              ((symbol-function 'yes-or-no-p) (lambda (_) t))
+                              ((symbol-function 'nowis-pi--terminate-side-sock)
+                               (lambda (r s) (push (cons r s) killed))))
+                      (nowis-pi-side-kill)))
+                  (should (equal killed '((nil . "abcdef123456.sock")))))
+              (delete-directory scan-dir t))))
+      (when (buffer-live-p side-buf) (kill-buffer side-buf)))))
+
+(ert-deftest nowis-pi-terminate-side-sock-uses-stable-pattern-and-kills-buffer ()
+  "Terminating a side socket kills its matching buffer and avoids `$PWD'."
+  (let* ((main-key "/home/u/.local/share/nowis-pi/sockets/work.sock")
+         (hash (nowis-pi--side-key-hash main-key))
+         (sock-base (concat hash ".sock"))
+         (side-buf (generate-new-buffer "*pi-side:work*"))
+         (cmd-ran nil))
+    (unwind-protect
+        (progn
+          (with-current-buffer side-buf
+            (setq major-mode 'ghostel-mode
+                  ghostel-identity (nowis-pi--side-identity nil main-key)))
+          (cl-letf (((symbol-function 'nowis-pi--buffer-process) (lambda (_) nil))
+                    ((symbol-function 'process-file)
+                     (lambda (_prog _in _buf _disp &rest args)
+                       (setq cmd-ran (cadr args))
+                       0)))
+            (nowis-pi--terminate-side-sock nil sock-base)
+            (should-not (buffer-live-p side-buf))
+            (should (string-match-p
+                     (regexp-quote
+                      (shell-quote-argument (concat "[p]i-companion/dtach/" sock-base)))
+                     cmd-ran))
+            (should-not (string-match-p "\\$PWD" cmd-ran))))
+      (when (buffer-live-p side-buf) (kill-buffer side-buf)))))
+
 (provide 'nowis-pi-test)
 ;;; nowis-pi-test.el ends here

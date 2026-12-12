@@ -65,6 +65,18 @@
   :type 'string
   :group 'nowis-pi)
 
+(defcustom nowis-pi-side-tools
+  "read,grep,find,ls,wiki_recall,web_search,fetch_content,get_search_content,source_check,side_peek,side_send,side_targets"
+  "Comma-separated tool allowlist passed to read-only companion side-chat Pi."
+  :type 'string
+  :group 'nowis-pi)
+
+(defconst nowis-pi--side-dtach-directory "~/.local/state/pi-companion/dtach"
+  "Per-host directory storing `dtach' sockets for companion side-chat Pi.")
+
+(defconst nowis-pi--side-session-directory "~/.pi/agent/companion-sessions"
+  "Per-host base directory storing persistent companion side-chat sessions.")
+
 (defvar nowis-pi-hosts '(nil)
   "List of hosts watched by `*Pi Fleet*'.
 nil is the local machine; remote hosts are TRAMP prefixes such as
@@ -859,6 +871,223 @@ the recorded resume command."
                                        (plist-get spec :args))
                                prompt)))))
 
+
+;;;; Read-Only Companion Side-Chat (`pi-companion')
+
+(defconst nowis-pi--side-inner-script
+  (concat
+   "s=\"${1#\\~/}\";[ \"$s\" != \"$1\" ]&&s=\"$HOME/$s\";"
+   "d=\"${2#\\~/}\";[ \"$d\" != \"$2\" ]&&d=\"$HOME/$d\";"
+   "sd=\"${3#\\~/}\";[ \"$sd\" != \"$3\" ]&&sd=\"$HOME/$sd\";"
+   "tk=\"${4#\\~/}\";[ \"$tk\" != \"$4\" ]&&tk=\"$HOME/$tk\";"
+   "shift 4;cd \"$d\"||exit 1;"
+   "mkdir -p -m 700 \"${s%/*}\" \"$sd\";"
+   "for p in $(pgrep -f \"dtach -A [/]${s#/}\" 2>/dev/null);do "
+   "[ -d \"/proc/$p\" ]&&! [ \"/proc/$p/fd/0\" -ef /dev/null ]&&kill -KILL \"$p\" 2>/dev/null;"
+   "done;"
+   "if ! dtach -p \"$s\"</dev/null >/dev/null 2>&1;then rm -f \"$s\";fi;"
+   "unset NOWIS_PI_META;"
+   "export INSIDE_EMACS=ghostel PI_COMPANION_MODE=side PI_COMPANION_TARGET=\"$tk\";"
+   "dtach -A \"$s\" -e \"$(printf '\\035')\" -r winch \"$@\" --continue --session-dir \"$sd\";r=$?;"
+   "if [ \"$r\" -eq 0 ]&&! dtach -p \"$s\"</dev/null >/dev/null 2>&1;then rm -f \"$s\";fi;"
+   "exit $r")
+  "Inner script for companion side-chat sessions under `dtach'.
+Args: SOCK CWD SESSION-DIR TARGET-KEY PI-ARGV...
+Keeps side sessions out of `*Pi Fleet*' by unsetting `NOWIS_PI_META' and
+placing `dtach' sockets in `nowis-pi--side-dtach-directory'.")
+
+(defun nowis-pi--side-identity (remote main-key)
+  "Return the Ghostel identity alist for side-chat MAIN-KEY on REMOTE."
+  `((kind . pi-side)
+    (host . ,(nowis-pi--host-key remote))
+    (main-sock . ,main-key)))
+
+(defun nowis-pi--side-buffer-p (buf)
+  "Return non-nil if BUF is a companion side-chat buffer."
+  (and (buffer-live-p buf)
+       (eq (alist-get 'kind (buffer-local-value 'ghostel-identity buf)) 'pi-side)))
+
+(defun nowis-pi--find-side-buffer (remote main-key)
+  "Find the companion side-chat buffer for MAIN-KEY on REMOTE, or nil."
+  (let ((host (nowis-pi--host-key remote)))
+    (seq-find
+     (lambda (buf)
+       (and (nowis-pi--side-buffer-p buf)
+            (let ((id (buffer-local-value 'ghostel-identity buf)))
+              (and (equal (alist-get 'host id) host)
+                   (equal (alist-get 'main-sock id) main-key)))))
+     (buffer-list))))
+
+(defun nowis-pi--side-target-key (s)
+  "Return the rename-stable spawn-time socket path for main session S.
+Reads `:argv-sock' from `.cwd' line 2 (which `nowis-pi--read-meta' falls
+back to the expected socket path when no manifest exists yet)."
+  (let* ((remote (plist-get s :remote))
+         (name (plist-get s :name)))
+    (plist-get (nowis-pi--read-meta remote name) :argv-sock)))
+
+(defun nowis-pi--side-key-hash (main-key)
+  "Return a 12-char hex digest of MAIN-KEY for short socket and session paths."
+  (substring (secure-hash 'sha256 main-key) 0 12))
+
+(defun nowis-pi--side-dtach-sock (hash)
+  "Return the host-local `dtach' socket path for side-chat HASH."
+  (concat (file-name-as-directory nowis-pi--side-dtach-directory) hash ".sock"))
+
+(defun nowis-pi--side-session-dir (hash)
+  "Return the host-local Pi `--session-dir' path for side-chat HASH."
+  (concat (file-name-as-directory nowis-pi--side-session-directory) hash))
+
+;;;###autoload
+(defun nowis-pi-side (&optional session kill)
+  "Open or reuse the read-only companion side-chat for SESSION.
+With prefix argument KILL, stop the companion side-chat instead (calling
+`nowis-pi-side-kill').  Displays `*pi-side:<name>*' through
+`display-buffer' (honoring `display-buffer-alist') and keeps the side Pi
+alive under its own `dtach' socket outside `*Pi Fleet*'.  Keyed by
+spawn-time `:argv-sock' so renaming the main session never splits its
+side-chat."
+  (interactive (list nil current-prefix-arg))
+  (cond
+   (kill
+    (nowis-pi-side-kill nil session))
+   ((and (null session) (nowis-pi--side-buffer-p (current-buffer)))
+    (message "Already in companion side-chat `%s'" (buffer-name))
+    (current-buffer))
+   (t
+    (let* ((s (or session (nowis-pi--current-session)))
+           (name (plist-get s :name))
+           (remote (plist-get s :remote))
+           (cwd (file-name-as-directory (expand-file-name (plist-get s :cwd))))
+           (main-key (nowis-pi--side-target-key s))
+           (hash (nowis-pi--side-key-hash main-key))
+           (existing (nowis-pi--find-side-buffer remote main-key))
+           (live-p (nowis-pi--buffer-attached-p existing))
+           (desired-name (format "*pi-side:%s*" name))
+           (buf (or existing (generate-new-buffer desired-name))))
+      (unless (or live-p remote)
+        (unless (executable-find "dtach")
+          (user-error "`dtach' is not installed on local host")))
+      (with-current-buffer buf
+        (setq-local default-directory cwd)
+        (unless (derived-mode-p 'ghostel-mode)
+          (ghostel-mode))
+        (setq ghostel-identity (nowis-pi--side-identity remote main-key))
+        (when (and existing (not (equal (buffer-name buf) desired-name)))
+          (rename-buffer desired-name t)))
+      ;; Display before spawning so Ghostel starts at real window geometry.
+      (when-let* ((win (display-buffer buf)))
+        (select-window win))
+      (unless live-p
+        (let* ((local-cwd (file-local-name cwd))
+               (side-sock (nowis-pi--side-dtach-sock hash))
+               (side-sdir (nowis-pi--side-session-dir hash))
+               (pi-argv (append nowis-pi-command
+                                (list "--tools" nowis-pi-side-tools "--no-mcp")))
+               (args (append (list "-c"
+                                   nowis-pi--outer-script
+                                   "sh"
+                                   nowis-pi--side-inner-script
+                                   side-sock
+                                   local-cwd
+                                   side-sdir
+                                   main-key)
+                             pi-argv)))
+          (ghostel-exec buf "sh" args (nowis-pi--side-identity remote main-key))))
+      buf))))
+
+(defun nowis-pi--terminate-side-sock (remote sock-base)
+  "Kill the companion `dtach' master for SOCK-BASE (`<hash>.sock') on REMOTE."
+  (let* ((default-directory (concat (or remote "") nowis-pi--side-dtach-directory "/"))
+         (hash (file-name-sans-extension sock-base))
+         ;; Match on the unique `pi-companion/dtach/<hash>.sock' suffix (with
+         ;; `[p]' anti-self-match) instead of `$PWD', which can diverge from
+         ;; `$HOME' on symlinked homes or TRAMP shells.
+         (pattern (shell-quote-argument (concat "[p]i-companion/dtach/" sock-base))))
+    (dolist (buf (buffer-list))
+      (when (nowis-pi--side-buffer-p buf)
+        (let* ((id (buffer-local-value 'ghostel-identity buf))
+               (b-host (alist-get 'host id))
+               (b-key (alist-get 'main-sock id)))
+          (when (and (equal b-host (nowis-pi--host-key remote))
+                     (stringp b-key)
+                     (equal (nowis-pi--side-key-hash b-key) hash))
+            (let ((kill-buffer-query-functions nil))
+              (ignore-errors (delete-process (nowis-pi--buffer-process buf)))
+              (kill-buffer buf))))))
+    (ignore-errors
+      (process-file
+       "sh" nil nil nil "-c"
+       (format "pkill -KILL -f %s; rm -f %s"
+               pattern
+               (shell-quote-argument sock-base))))))
+
+(defun nowis-pi--session-at-context ()
+  "Return the Pi session at Fleet point or in the current task buffer, or nil."
+  (or (get-text-property (point) 'nowis-pi-session)
+      (and (nowis-pi--task-buffer-p (current-buffer))
+           (ignore-errors (nowis-pi--current-session)))))
+
+;;;###autoload
+(defun nowis-pi-side-kill (&optional remote-host session)
+  "Stop a background companion side-chat `dtach' process.
+When invoked inside a companion side-chat buffer without REMOTE-HOST,
+terminate that side-chat.  When SESSION (or a main Pi session at point or
+current buffer) has a live side-chat, target it directly; otherwise scan
+`nowis-pi--side-dtach-directory' on local (or chosen remote) host."
+  (interactive "P")
+  (cond
+   ((and (null remote-host) (nowis-pi--side-buffer-p (current-buffer)))
+    (let* ((id ghostel-identity)
+           (remote (nowis-pi--identity-remote id))
+           (main-key (alist-get 'main-sock id))
+           (sock-base (concat (nowis-pi--side-key-hash main-key) ".sock")))
+      (when (yes-or-no-p (format "Kill companion side-chat `%s'? " (buffer-name)))
+        (nowis-pi--terminate-side-sock remote sock-base)
+        (message "Killed companion side-chat `%s'" (buffer-name)))))
+   ((and (null remote-host)
+         (let* ((s (or session (nowis-pi--session-at-context)))
+                (remote (and s (plist-get s :remote)))
+                (main-key (and s (nowis-pi--side-target-key s)))
+                (hash (and main-key (nowis-pi--side-key-hash main-key)))
+                (sock-base (and hash (concat hash ".sock")))
+                (sock-file (and sock-base
+                                (concat (or remote "")
+                                        nowis-pi--side-dtach-directory "/"
+                                        sock-base))))
+           (when (and s (or (nowis-pi--find-side-buffer remote main-key)
+                            (and sock-file (file-exists-p sock-file))))
+             (when (yes-or-no-p
+                    (format "Kill companion side-chat for `%s'? " (plist-get s :name)))
+               (nowis-pi--terminate-side-sock remote sock-base)
+               (message "Killed companion side-chat for `%s'" (plist-get s :name)))
+             t))))
+   (t
+    (let* ((remote (cond
+                    (remote-host
+                     (nowis-pi--normalize-remote
+                      (completing-read "Remote TRAMP host for side-chats: "
+                                       (nowis-pi--ssh-host-candidates) nil nil)))
+                    ((get-text-property (point) 'nowis-pi-session)
+                     (plist-get (get-text-property (point) 'nowis-pi-session) :remote))
+                    ((get-text-property (point) 'nowis-pi-host)
+                     (get-text-property (point) 'nowis-pi-host))
+                    (t (file-remote-p default-directory))))
+           (dir (concat (or remote "") nowis-pi--side-dtach-directory "/"))
+           (socks (and (file-directory-p dir)
+                       (directory-files dir nil "\\.sock\\'"))))
+      (unless socks
+        (user-error "No companion side-chat sockets on %s"
+                    (nowis-pi--host-label (nowis-pi--host-key remote))))
+      (let ((picked (completing-read
+                     (format "Kill side-chat socket on %s: "
+                             (nowis-pi--host-label (nowis-pi--host-key remote)))
+                     (cons "ALL" socks) nil t)))
+        (when (yes-or-no-p (format "Kill companion side-chat `%s'? " picked))
+          (dolist (s (if (equal picked "ALL") socks (list picked)))
+            (nowis-pi--terminate-side-sock remote s))
+          (message "Killed companion side-chat(s): %s" picked)))))))
+
 ;;;###autoload
 (defun nowis-pi-rename (&optional session new-name)
   "Rename SESSION to NEW-NAME across its socket and Ghostel buffer."
@@ -1140,7 +1369,8 @@ Ask first when SESSION is working or blocked: the restart interrupts it."
   "x"   #'nowis-pi-run
   "M-!" #'nowis-pi-run
   "f"   #'nowis-pi-fork
-  "s"   #'nowis-pi-restart
+  "s"   #'nowis-pi-side
+  "S"   #'nowis-pi-restart
   "r"   #'nowis-pi-rename
   "R"   #'nowis-pi-fleet-remote
   "d"   #'nowis-pi-dired
@@ -1164,6 +1394,7 @@ Ask first when SESSION is working or blocked: the restart interrupts it."
                 "\\[nowis-pi-fleet-attach-at-point]/\\[nowis-pi-fleet-attach-all] attach/all  "
                 "\\[nowis-pi-detach] detach  "
                 "\\[nowis-pi-new] new  \\[nowis-pi-run] run  \\[nowis-pi-fork] fork  "
+                "\\[nowis-pi-side] side  "
                 "\\[nowis-pi-restart] restart  \\[nowis-pi-rename] rename  "
                 "\\[nowis-pi-fleet-remote] remote  \\[nowis-pi-dired] dired  "
                 "\\[nowis-pi-review] magit  \\[nowis-pi-kill] delete  "
