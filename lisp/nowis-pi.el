@@ -942,11 +942,11 @@ back to the expected socket path when no manifest exists yet)."
 (defun nowis-pi-side (&optional session kill)
   "Open or reuse the read-only companion side-chat for SESSION.
 With prefix argument KILL, stop the companion side-chat instead (calling
-`nowis-pi-side-kill').  Displays `*pi-side:<name>*' through
-`display-buffer' (honoring `display-buffer-alist') and keeps the side Pi
-alive under its own `dtach' socket outside `*Pi Fleet*'.  Keyed by
-spawn-time `:argv-sock' so renaming the main session never splits its
-side-chat."
+`nowis-pi-side-kill').  Displays `*pi-side:<name>*' in the current window;
+the Fleet's `4' prefix redirects it to another window, reusing an existing
+one or splitting a new one.  Keeps the side Pi alive under its own `dtach'
+socket outside `*Pi Fleet*'.  Keyed by spawn-time `:argv-sock' so renaming
+the main session never splits its side-chat."
   (interactive (list nil current-prefix-arg))
   (cond
    (kill
@@ -976,8 +976,8 @@ side-chat."
         (when (and existing (not (equal (buffer-name buf) desired-name)))
           (rename-buffer desired-name t)))
       ;; Display before spawning so Ghostel starts at real window geometry.
-      (when-let* ((win (display-buffer buf)))
-        (select-window win))
+      ;; Match ordinary session opening while honoring Fleet's `4' prefix.
+      (pop-to-buffer-same-window buf)
       (unless live-p
         (let* ((local-cwd (file-local-name cwd))
                (side-sock (nowis-pi--side-dtach-sock hash))

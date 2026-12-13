@@ -114,6 +114,62 @@ reset so assertions see stock `display-buffer' behavior."
     (should (eq (window-buffer (selected-window)) terminal))
     (should-not (get-buffer-window fleet))))
 
+(ert-deftest nowis-pi-side-opens-in-the-current-window ()
+  "Side-chat replaces the Fleet window and leaves its neighbors untouched."
+  (nowis-pi-test--with-fleet-layout
+    (let ((fleet-window (selected-window))
+          (session '(:name "work" :remote nil :cwd "/tmp/proj/"))
+          side)
+      (unwind-protect
+          (progn
+            (cl-letf (((symbol-function 'nowis-pi--read-meta)
+                       (lambda (&rest _) '(:argv-sock "/tmp/work.sock"))))
+              (setq side (nowis-pi-side session)))
+            (should (= (length (window-list)) 2))
+            (should (eq (window-buffer fleet-window) side))
+            (should (eq (selected-window) fleet-window))
+            (should (eq (window-buffer code-window) code)))
+        (when (buffer-live-p side) (kill-buffer side))))))
+
+(ert-deftest nowis-pi-side-other-window-prefix-splits-for-unshown-side-chat ()
+  "The Fleet `4' prefix splits for side-chat without replacing neighbors."
+  (nowis-pi-test--with-fleet-layout
+    (let ((session '(:name "work" :remote nil :cwd "/tmp/proj/"))
+          side)
+      (unwind-protect
+          (progn
+            (cl-letf (((symbol-function 'nowis-pi--read-meta)
+                       (lambda (&rest _) '(:argv-sock "/tmp/work.sock"))))
+              (call-interactively #'nowis-pi-fleet-other-window-next)
+              (setq side (nowis-pi-side session)))
+            (should (= (length (window-list)) 3))
+            (should (get-buffer-window fleet))
+            (should (get-buffer-window code))
+            (should (eq (window-buffer (selected-window)) side)))
+        (when (buffer-live-p side) (kill-buffer side))))))
+
+(ert-deftest nowis-pi-side-other-window-prefix-reuses-visible-side-chat ()
+  "The Fleet `4' prefix reuses a window already showing side-chat."
+  (nowis-pi-test--with-fleet-layout
+    (let* ((session '(:name "work" :remote nil :cwd "/tmp/proj/"))
+           (side (generate-new-buffer "*pi-side:work*")))
+      (unwind-protect
+          (progn
+            (with-current-buffer side
+              (setq major-mode 'ghostel-mode
+                    ghostel-identity
+                    (nowis-pi--side-identity nil "/tmp/work.sock")))
+            (set-window-buffer code-window side)
+            (cl-letf (((symbol-function 'nowis-pi--read-meta)
+                       (lambda (&rest _) '(:argv-sock "/tmp/work.sock"))))
+              (call-interactively #'nowis-pi-fleet-other-window-next)
+              (should (eq (nowis-pi-side session) side)))
+            (should (= (length (window-list)) 2))
+            (should (eq (window-buffer code-window) side))
+            (should (eq (selected-window) code-window))
+            (should (eq (window-buffer (get-buffer-window fleet)) fleet)))
+        (when (buffer-live-p side) (kill-buffer side))))))
+
 (defmacro nowis-pi-test--with-socket-dir (dir &rest body)
   "Run BODY with an empty cache and a temporary socket directory DIR."
   (declare (indent 1))
@@ -543,7 +599,7 @@ recording into `exec-calls' (name program args directory) and `displays'."
           (cl-letf (((symbol-function 'executable-find) (lambda (_) "/usr/bin/dtach"))
                     ((symbol-function 'ghostel-mode) (lambda () (setq major-mode 'ghostel-mode)))
                     ((symbol-function 'nowis-pi--buffer-attached-p) (lambda (_) nil))
-                    ((symbol-function 'display-buffer)
+                    ((symbol-function 'pop-to-buffer-same-window)
                      (lambda (b &rest _) (push (cons 'display (buffer-name b)) events) nil))
                     ((symbol-function 'ghostel-exec)
                      (lambda (b _prog args &optional id)
@@ -595,7 +651,7 @@ recording into `exec-calls' (name program args directory) and `displays'."
                     ghostel-identity (nowis-pi--side-identity nil spawn-sock)))
             (cl-letf (((symbol-function 'nowis-pi--buffer-attached-p)
                        (lambda (b) (eq b existing)))
-                      ((symbol-function 'display-buffer) (lambda (&rest _) nil))
+                      ((symbol-function 'pop-to-buffer-same-window) (lambda (&rest _) nil))
                       ((symbol-function 'ghostel-exec)
                        (lambda (&rest _) (setq exec-called t))))
               (let ((got (nowis-pi-side session)))
@@ -620,7 +676,7 @@ recording into `exec-calls' (name program args directory) and `displays'."
                             :argv-sock "/home/u/.local/share/nowis-pi/sockets/cloud-job.sock")))
                   ((symbol-function 'ghostel-mode) (lambda () (setq major-mode 'ghostel-mode)))
                   ((symbol-function 'nowis-pi--buffer-attached-p) (lambda (_) nil))
-                  ((symbol-function 'display-buffer) (lambda (&rest _) nil))
+                  ((symbol-function 'pop-to-buffer-same-window) (lambda (&rest _) nil))
                   ((symbol-function 'ghostel-exec)
                    (lambda (b _prog args &rest _)
                      (setq exec-dir (buffer-local-value 'default-directory b)
