@@ -66,7 +66,7 @@
   :group 'nowis-pi)
 
 (defcustom nowis-pi-side-tools
-  "read,grep,find,ls,wiki_recall,wiki_write,web_search,fetch_content,get_search_content,source_check,session_peek,side_send,side_targets"
+  "read,grep,find,ls,wiki_recall,wiki_write,web_search,fetch_content,get_search_content,source_check,session_peek,session_send,session_target"
   "Comma-separated tool allowlist passed to companion side-chat Pi."
   :type 'string
   :group 'nowis-pi)
