@@ -2174,7 +2174,7 @@ Simple distraction-free editing. I use darkroom instead of writeroom because it'
 (setup gptel
   (setopt gptel-default-mode 'org-mode
           gptel-highlight-methods '(margin)
-          gptel-model 'gemini-4-argon
+          gptel-model 'kimi-k3.1-pro
           gptel-cache t
           gptel-max-tokens 16384
           gptel-confirm-tool-calls nil
@@ -2194,13 +2194,13 @@ Simple distraction-free editing. I use darkroom instead of writeroom because it'
                     :host "llm-gateway.momenta.works"
                     :key 'gptel-api-key
                     :stream nil
-                    :models '(gpt-6-astra gpt-6.1-luna gpt-6.1-sol deepseek-v4.1-flash-codex gemini-4-argon))
+                    :models '(gpt-6.2-sol-es gemini-4-neon kimi-k3.1-pro qwen4-max))
                   )
     (gptel-make-anthropic "momenta"
       :host "llm-gateway.momenta.works"
       :key 'gptel-api-key
       :stream t
-      :models '(claude-opus-5-5-dct claude-haiku-5-5))
+      :models '(claude-opus-5-5-cc claude-sonnet-5-5-cc deepseek-v4.1-flash-tencent))
     (gptel-make-openai "chatanywhere"
       :host "api.chatanywhere.tech"
       :key 'gptel-api-key
