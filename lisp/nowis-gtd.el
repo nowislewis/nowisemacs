@@ -119,15 +119,19 @@ HEADING 为一级标题文本，新条目插到其子树末尾并存盘。
 纯数字追加不受此影响，始终作用于当前光标 heading。")
 
 (defun nowis/gtd--goto-target ()
-  "根据 `nowis/gtd-log-time-target' 定位：切到目标 buffer、移 point 到插入点。"
+  "Locate the configured quick-log target, creating its heading if absent."
   (when nowis/gtd-log-time-target
     (let ((file (car nowis/gtd-log-time-target))
           (head (cdr nowis/gtd-log-time-target)))
       (set-buffer (find-file-noselect file))
       (goto-char (point-min))
-      (unless (re-search-forward (format "^\\* +%s" (regexp-quote head)) nil t)
-        (user-error "在 %s 未找到一级标题「%s」" file head))
-      (org-end-of-subtree t t))))
+      (if (re-search-forward (format "^\\* +%s" (regexp-quote head)) nil t)
+          (org-end-of-subtree t t)
+        (goto-char (point-max))
+        (unless (or (= (point) (point-min))
+                    (= (char-before) ?\n))
+          (insert "\n"))
+        (insert "* " head "\n")))))
 
 (defun nowis/gtd--new-done (task mins &optional end)
   "在光标处新建一条 DONE（含 CLOSED + CREATED + CLOCK）。

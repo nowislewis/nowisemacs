@@ -138,6 +138,8 @@ test:
 	@$(BATCH_EMACS) -L $(LISP_DIR) -l $(LISP_DIR)/capsule.el \
 		-l $(LISP_DIR)/tests/capsule-test.el \
 		-l $(LISP_DIR)/tests/local-autoload-test.el -f ert-run-tests-batch-and-exit
+	@$(BATCH_EMACS) -l $(LISP_DIR)/tests/gtd-review-test.el \
+		-f ert-run-tests-batch-and-exit
 	@# `nowis-pi' requires `ghostel'; prefer sources so a stale .elc cannot
 	@# hide a regression.
 	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/ghostel/lisp \

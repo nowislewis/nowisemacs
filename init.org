@@ -354,6 +354,7 @@ Maybe I should add a new state.
     ("r f" "denote-open-or-create" denote-open-or-create)
     ("r l" "denote-link" denote-link)
     ("r j" "denote-journal" denote-journal-new-or-existing-entry)
+    ("r J" "Link today's journal" denote-journal-link-or-create-entry)
     ("r c" "calendar" calendar)
     ]
    ["navigate"
@@ -1968,7 +1969,7 @@ Borrowed from https://github.com/rougier/emacs-GTD
                   ((org-agenda-overriding-header (nowis/center-header "Today's Schedule"))
                    (org-agenda-span 'day)
                    (org-agenda-skip-function
-                    '(org-agenda-skip-if nil '(todo done)))))
+                    '(org-agenda-skip-entry-if 'todo 'done))))
           (todo "STARTED|NEXT"
                 ((org-agenda-overriding-header
                   (nowis/center-header "Active Focus (STARTED & NEXT)"))
@@ -1980,7 +1981,7 @@ Borrowed from https://github.com/rougier/emacs-GTD
                   ((org-agenda-overriding-header (nowis/center-header "Today's Schedule"))
                    (org-agenda-span 'day)
                    (org-agenda-skip-function
-                    '(org-agenda-skip-if nil '(todo done)))))
+                    '(org-agenda-skip-entry-if 'todo 'done))))
           (todo "STARTED|NEXT"
                 ((org-agenda-overriding-header
                   (nowis/center-header "Active Focus (STARTED & NEXT)"))

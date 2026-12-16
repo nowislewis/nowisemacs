@@ -2,13 +2,61 @@
 (require 'ert)
 (require 'org)
 (require 'org-clock)
+(require 'org-agenda)
 (load-file (expand-file-name "lisp/nowis-gtd.el" user-emacs-directory))
+
+(ert-deftest gtd-today-agenda-hides-done-without-obsolete-skip-if ()
+  (let* ((file (make-temp-file "gtd-today-" nil ".org"))
+         (date (format-time-string "%Y-%m-%d %a"))
+         (org-todo-keywords '((sequence "TODO" "|" "DONE")))
+         (org-agenda-files (list file))
+         ;; Read only the Agenda declaration from the canonical configuration.
+         (org-agenda-custom-commands
+          (with-temp-buffer
+            (insert-file-contents
+             (expand-file-name "init.org" user-emacs-directory))
+            (goto-char (point-min))
+            (re-search-forward "^(setq org-agenda-custom-commands")
+            (goto-char (match-beginning 0))
+            (eval (read (current-buffer)) t))))
+    ;; The test starts from a minimal Org load.  Emacs normally loads the full
+    ;; agenda implementation before a custom skip runs; ensure that explicitly.
+    (load (locate-library "org-agenda") nil nil t)
+    (unwind-protect
+        (save-window-excursion
+          (with-temp-file file
+            (insert (format "* TODO Pending\nSCHEDULED: <%s>\n* DONE Finished\nSCHEDULED: <%s>\n" date date)))
+          (org-agenda nil "g")
+          (with-current-buffer org-agenda-buffer
+            (should (string-match-p "Pending" (buffer-string)))
+            (should-not (string-match-p "Finished" (buffer-string)))))
+      (when (get-file-buffer file) (kill-buffer (get-file-buffer file)))
+      (when (get-buffer "*Org Agenda*") (kill-buffer "*Org Agenda*"))
+      (delete-file file))))
+
+(ert-deftest gtd-log-time-creates-missing-done-heading ()
+  (let* ((file (make-temp-file "gtd-log-time-" nil ".org"))
+         (nowis/gtd-log-time-target (cons file "Done from capture")))
+    (unwind-protect
+        (save-window-excursion
+          (save-excursion
+            (nowis/gtd-log-time "25 A completed task"))
+          (with-temp-buffer
+            (insert-file-contents file)
+            (should (string-match-p
+                     (regexp-quote "* Done from capture\n** DONE A completed task\n")
+                     (buffer-string)))))
+      (when (get-file-buffer file) (kill-buffer (get-file-buffer file)))
+      (delete-file file))))
 
 (ert-deftest gtd-review-includes-archives-and-clips-cross-day-clocks ()
   (let* ((dir (make-temp-file "gtd-review-test-" t))
          (active (expand-file-name "action.org" dir))
          (archive (expand-file-name "gtd_archive" dir))
          (org-todo-keywords '((sequence "TODO" "STARTED" "|" "DONE")))
+         ;; Tests deliberately replace fixture files behind their buffers.
+         (find-file-suppress-same-file-warnings t)
+         (revert-without-query (list ".*"))
          (date (format-time-string "%Y-%m-%d"))
          (yesterday (format-time-string "%Y-%m-%d" (org-time-from-absolute (1- (org-today)))))
          (files (list active archive)))
@@ -41,7 +89,9 @@
               (goto-char (point-max))
               (insert (format "* DONE Completed\nCLOSED: [%s 10:30]\n:LOGBOOK:\nCLOCK: [%s 10:00]--[%s 10:30] => 0:30\n:END:\n" date date date))
               (write-region (point-min) (point-max) archive nil 'silent))
-            (dolist (file files) (with-current-buffer (find-file-noselect file) (revert-buffer t t)))
+            (dolist (file files)
+              (with-current-buffer (find-file-noselect file)
+                (revert-buffer :ignore-auto :noconfirm)))
             (set-buffer "*Review by Project*")
             (nowis/review-refresh)
             (set-buffer "*Review by Project*")
