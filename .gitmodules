@@ -264,3 +264,6 @@
 [submodule "lib/dired-sidebar"]
 	path = lib/dired-sidebar
 	url = https://github.com/jojojames/dired-sidebar.git
+[submodule "lib/egfx"]
+	path = lib/egfx
+	url = https://github.com/emacs-gfx/emacs-gfx.git

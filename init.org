@@ -2370,6 +2370,14 @@ ESUP - Emacs Start Up Profiler
 #+begin_src elisp
 (setup eww)
 #+end_src
+** egfx
+#+begin_src elisp
+;; Optional monorepo development autoloads; cache cleanup must not break startup.
+(let ((autoloads (expand-file-name "emacs-gfx/dev-autoloads.el"
+                                   (or (getenv "XDG_CACHE_HOME") "~/.cache"))))
+  (when (file-readable-p autoloads)
+    (load autoloads)))
+#+end_src
 ** life-calendar
 #+begin_src elisp
 (setup life-calendar
