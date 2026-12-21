@@ -1134,8 +1134,7 @@ Jump anywhere in the world
 #+begin_src elisp
 (setup dired-rsync)
 (setup dired
-  (:bind "C" dired-rsync
-         "C-c C-x" dired-rsync-transient))
+  (:bind "C" dired-rsync-transient))
 #+end_src
 ** structure browsing
 *** imenu-list
@@ -2195,7 +2194,7 @@ Simple distraction-free editing. I use darkroom instead of writeroom because it'
                     :host "llm-gateway.momenta.works"
                     :key 'gptel-api-key
                     :stream nil
-                    :models '(gpt-6.2-sol-es gemini-4-neon kimi-k3.1-pro qwen4-max))
+                    :models '(gpt-6.2-sol-es gpt-6.3-astra-es gemini-4-neon kimi-k3.1-pro qwen4-max))
                   )
     (gptel-make-anthropic "momenta"
       :host "llm-gateway.momenta.works"
@@ -2212,7 +2211,7 @@ Simple distraction-free editing. I use darkroom instead of writeroom because it'
       :key 'gptel-api-key
       :stream t)
     (gptel-make-gh-copilot "Copilot")
-    (dolist (model '(claude-opus-5 claude-sonnet-5 gemini-3.8-flash qwen3.8-flash))
+    (dolist (model '(claude-opus-5-5-cc claude-sonnet-5-5-cc gpt-6.2-sol-es gpt-6.3-astra-es))
       (put model :capabilities '(media tool-use cache)))
     )
   )
