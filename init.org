@@ -432,7 +432,7 @@ Maybe I should add a new state.
     ("v d" "sherpa-dictate" (lambda () (interactive) (call-interactively #'emacs-sherpa-dictate)))
     ("v r" "sherpa-only-record" (lambda () (interactive) (call-interactively #'emacs-sherpa-only-record)))
     ("v f" "sherpa-dictate-file" (lambda () (interactive) (call-interactively #'emacs-sherpa-dictate-file)))
-    ("v k" "kokoro-read" (lambda () (interactive) (call-interactively #'emacs-kokoro-read)))
+    ("v k" "Kokoro" emacs-kokoro-controls)
     ]
    ["others"
     ("r" "restart emacs" restart-emacs)
