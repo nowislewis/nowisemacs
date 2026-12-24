@@ -2026,6 +2026,7 @@ New completed items are saved under "Done from capture" in Inbox
 (setup org-sm
   (:hook-into org-mode)
   (:autoload org-sm-read-mode)
+  (add-hook 'org-sm-cloze-mask-functions #'nowis-org-sm-mask-breadcrumb)
   (setq org-sm-directory (expand-file-name "incremental/" org-directory)
         org-sm-capture-file
         (concat nowis/doc-emacs-dir
@@ -2072,7 +2073,7 @@ New completed items are saved under "Done from capture" in Inbox
     "u" #'org-sm-item-undismiss
     "." #'org-sm-set-readpoint
     "o" #'org-sm-goto-source
-    "?" #'org-sm-gptel-explain
+    "?" #'org-sm-gptel-menu
     "w" #'org-sm-card-workbench))
 #+end_src
 ** insert from clipboard

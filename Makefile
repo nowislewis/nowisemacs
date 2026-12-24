@@ -150,5 +150,8 @@ test:
 		-l $(LISP_DIR)/tests/nowis-board-test.el -f ert-run-tests-batch-and-exit
 	@$(PYTHON) $(LISP_DIR)/tests/capsule-make-test.py
 	@$(PYTHON) $(LISP_DIR)/tests/capsule-update-test.py
+	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/org-sm -L $(LIB_DIR)/lisp-fsrs \
+		-L $(LIB_DIR)/meow -L $(LIB_DIR)/breadcrumb --eval '(setq load-prefer-newer t)' \
+		-l $(LISP_DIR)/tests/nowis-org-sm-test.el -f ert-run-tests-batch-and-exit
 	@# org-sm is our own package: run its whole suite (ERT + node) too.
 	@EMACS="$(EMACS)" $(LIB_DIR)/org-sm/tests/run-tests.sh
