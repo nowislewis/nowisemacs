@@ -2051,7 +2051,8 @@ New completed items are saved under "Done from capture" in Inbox
   (defvar-keymap org-sm-leader-map
     :doc "Prefix keymap for org-sm commands."
     :prefix 'org-sm-leader-map
-    "r" #'org-sm-review-confirm
+    "r" #'org-sm
+    "c" #'org-sm-review-confirm
     "s" #'org-sm-review-start-light
     "S" #'org-sm-review-start
     "b" #'org-sm-review-branch
@@ -2349,7 +2350,7 @@ ESUP - Emacs Start Up Profiler
     ("c" "org-capture" org-capture)
     ("d" "Log time" nowis/gtd-log-time)]
    ["org-sm"
-    ("r" "start review" org-sm-review-start)
+    ("r" "start or resume review" org-sm)
     ("l" "tree" org-sm-tree)
     ("e" "capture clipboard" nowis-popup-org-sm-capture-clipboard)]
 
