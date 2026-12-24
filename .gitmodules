@@ -219,9 +219,6 @@
 [submodule "lib/denote-moc-graph"]
 	path = lib/denote-moc-graph
 	url = https://github.com/nowislewis/denote-moc-graph.git
-[submodule "lib/emacs-kokoro-onnx"]
-	path = lib/emacs-kokoro-onnx
-	url = https://github.com/nowislewis/emacs-kokoro-onnx.git
 [submodule "lib/emacs-sherpa-onnx"]
 	path = lib/emacs-sherpa-onnx
 	url = https://github.com/nowislewis/emacs-sherpa-onnx.git
