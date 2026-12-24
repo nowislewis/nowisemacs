@@ -135,6 +135,10 @@ update:
 	./useful-tools/update_submodule.sh
 
 test:
+	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/gptel -L $(LIB_DIR)/emacs-sherpa-onnx \
+		--eval '(setq load-prefer-newer t)' \
+		-l $(LIB_DIR)/emacs-sherpa-onnx/tests/emacs-sherpa-test.el \
+		-l $(LISP_DIR)/tests/nowis-dictation-test.el -f ert-run-tests-batch-and-exit
 	@$(BATCH_EMACS) -L $(LISP_DIR) -l $(LISP_DIR)/capsule.el \
 		-l $(LISP_DIR)/tests/capsule-test.el \
 		-l $(LISP_DIR)/tests/local-autoload-test.el -f ert-run-tests-batch-and-exit

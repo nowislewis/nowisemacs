@@ -429,9 +429,10 @@ Maybe I should add a new state.
     ("E" "capture org-sm notify" (lambda () (interactive) (call-interactively #'org-sm-capture-clipboard-notify)))
     ]
    ["voice"
-    ("v d" "sherpa-dictate" (lambda () (interactive) (call-interactively #'emacs-sherpa-dictate)))
-    ("v r" "sherpa-only-record" (lambda () (interactive) (call-interactively #'emacs-sherpa-only-record)))
-    ("v f" "sherpa-dictate-file" (lambda () (interactive) (call-interactively #'emacs-sherpa-dictate-file)))
+    ("v d" "Dictate" (lambda () (interactive) (call-interactively #'emacs-sherpa-dictate)))
+    ("v u" "Restore raw text" (lambda () (interactive) (call-interactively #'emacs-sherpa-restore-raw)))
+    ("v r" "Record WAV" (lambda () (interactive) (call-interactively #'emacs-sherpa-only-record)))
+    ("v f" "Transcribe WAV" (lambda () (interactive) (call-interactively #'emacs-sherpa-dictate-file)))
     ("v k" "Kokoro" emacs-kokoro-controls)
     ]
    ["others"
@@ -2279,7 +2280,10 @@ Simple distraction-free editing. I use darkroom instead of writeroom because it'
 #+end_src
 *** read & speek
 #+begin_src elisp
-(setup emacs-sherpa-onnx)
+(setup emacs-sherpa
+  (keymap-global-set "<f8>" #'emacs-sherpa-dictate)
+  (:when-loaded
+    (setopt emacs-sherpa-transform-function #'nowis-dictation-polish)))
 (setup emacs-kokoro-onnx)
 #+end_src
 *** nowis-review
