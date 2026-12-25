@@ -331,11 +331,12 @@
           (calls 0))
       (cl-letf (((symbol-function 'line-number-at-pos)
                  (lambda (&rest args)
-                   (setq calls (1+ calls))
+                   ;; `count-lines' may also query a relative line in its narrowing.
+                   (when (cadr args) (cl-incf calls))
                    (apply original args))))
-        (nowis-gptel-selection-test--select source 1 9))
+        (nowis-gptel-selection-test--select source 5 15))
       (should (= calls 1))
-      (should (equal (plist-get nowis-gptel-selection--pending :lines) '(1 . 2))))))
+      (should (equal (plist-get nowis-gptel-selection--pending :lines) '(2 . 3))))))
 
 (provide 'nowis-gptel-selection-test)
 ;;; nowis-gptel-selection-test.el ends here

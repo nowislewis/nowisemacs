@@ -119,4 +119,48 @@
         (should (memq (cdr entry) faces))
         (should (assq (cdr entry) face-remapping-alist))))))
 
+(ert-deftest nowis-org-beautify-only-composes-unordered-list-bullets ()
+  (with-temp-buffer
+    (insert "* Heading\n- a + b - c\n  + child\n    * leaf\n1. ordered\n\n"
+            "#+begin_src text\n- literal\n#+end_src\n"
+            "#+begin_example\n  * literal\n#+end_example\n")
+    (org-mode)
+    (nowis-org-beautify-list-bullets)
+    (set-buffer-modified-p nil)
+    (font-lock-ensure)
+    (should-not (buffer-modified-p))
+    (goto-char (point-min))
+    (dolist (glyph '(?• ?◦ ?▪))
+      (let* ((composition (find-composition (point) (point-max) nil t))
+             (start (car composition)))
+        (should (equal (nth 2 composition) (vector glyph)))
+        (should (eq (get-text-property start 'face) 'shadow))
+        (goto-char (cadr composition))))
+    (should-not (find-composition (point) (point-max)))
+    (goto-char (point-min))
+    (forward-line 1)
+    (insert "x")
+    (font-lock-ensure)
+    (should-not (find-composition (point)))))
+
+(ert-deftest nowis-org-beautify-composes-only-list-checkboxes ()
+  (with-temp-buffer
+    (insert "* [ ] Heading\nBody [X]\n- [ ] task\n  + [-] child\n1. [X] done\n"
+            "#+begin_src text\n- [X] literal\n#+end_src\n")
+    (org-mode)
+    (nowis-org-beautify-list-bullets)
+    (font-lock-ensure)
+    (goto-char (point-min))
+    (dolist (glyph '(nil nil ?☐ ?⊟ ?☑ nil))
+      (search-forward "[")
+      (let* ((start (1- (point)))
+             (composition (find-composition start nil nil t)))
+        (should (equal (nth 2 composition) (and glyph (vector glyph))))
+        (when glyph
+          (should (memq 'org-checkbox (ensure-list (get-text-property start 'face)))))))
+    (search-backward "[X] done")
+    (org-toggle-checkbox)
+    (font-lock-ensure)
+    (should (equal (nth 2 (find-composition (point) nil nil t)) [?☐]))))
+
 ;;; nowis-org-beautify-test.el ends here

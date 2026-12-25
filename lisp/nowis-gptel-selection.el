@@ -25,14 +25,8 @@
       (unless (equal signature nowis-gptel-selection--last-signature)
         (let* ((text (buffer-substring-no-properties begin end))
                (start-line (line-number-at-pos begin t))
-               (end-line start-line)
-               (offset 0))
-          ;; Derive the end from the snapshot, avoiding a second full-buffer scan.
-          ;; A trailing newline does not select any character of the next line.
-          (while (and (setq offset (string-search "\n" text offset))
-                      (< offset (1- (length text))))
-            (setq end-line (1+ end-line)
-                  offset (1+ offset)))
+               ;; Count only the region, excluding the line after a final newline.
+               (end-line (+ start-line (max 0 (1- (count-lines begin end))))))
           (setq nowis-gptel-selection--last-signature signature
                 nowis-gptel-selection--pending
                 (list :source (or buffer-file-name (buffer-name))

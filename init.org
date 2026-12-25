@@ -38,6 +38,12 @@ I fell in love with denote, so previous *org-roam* configs were refiled into [[f
 (setq-default indent-tabs-mode nil)
 (setq load-prefer-newer t)
 
+;; Avoid slow executable misses on Windows mounts without changing shell PATH.
+(when (getenv "WSL_DISTRO_NAME")
+  (setq exec-path (seq-remove (lambda (dir)
+                                (and dir (string-match-p "\\`/mnt/[a-z]/" dir)))
+                              exec-path)))
+
 (setopt next-screen-context-lines 0) ;; scroll up/down lines
 (setq-default tab-width 4)
 ;; 平滑地进行半屏滚动，避免滚动后recenter操作
@@ -852,27 +858,25 @@ diff-hl-mode highlights uncommitted changes on the left side of the window
 ;; minibuffer 候选放进 child frame，避免挤压主窗口造成跳动
 (nowis-completions-frame-mode 1)
 (keymap-global-set "M-i" #'completion-help-at-point)
-(use-package minibuffer
-  :ensure nil
-  :bind ((:map minibuffer-visible-completions-up-down-map
-               ("C-n" . minibuffer-next-completion)
-               ("C-p" . minibuffer-previous-completion)
-               ("TAB" . minibuffer-choose-completion))
-         (:map completion-list-mode-map
-               ("TAB" . choose-completion)))
-  :hook ((minibuffer-setup . cursor-intangible-mode))
-  :custom
-  (completion-eager-display t)
-  (completion-eager-update t)
-  (minibuffer-visible-completions 'up-down)
-  (completion-auto-select nil)
-  (completion-show-help nil)
-  (completion-ignore-case t)
-  (completions-format 'one-column)
-  (completions-max-height 15)
-  (completions-sort 'historical)
-  (read-buffer-completion-ignore-case t)
-  (read-file-name-completion-ignore-case t))
+(setup minibuffer
+  (:with-map minibuffer-visible-completions-up-down-map
+    (:bind "C-n" minibuffer-next-completion
+           "C-p" minibuffer-previous-completion
+           "TAB" minibuffer-choose-completion))
+  (:with-map completion-list-mode-map
+    (:bind "TAB" choose-completion))
+  (add-hook 'minibuffer-setup-hook #'cursor-intangible-mode)
+  (setopt completion-eager-display t
+          completion-eager-update t
+          minibuffer-visible-completions 'up-down
+          completion-auto-select nil
+          completion-show-help nil
+          completion-ignore-case t
+          completions-format 'one-column
+          completions-max-height 15
+          completions-sort 'historical
+          read-buffer-completion-ignore-case t
+          read-file-name-completion-ignore-case t))
 
 (setup completion-preview
   (setq completion-preview-idle-delay 0.1
@@ -1540,8 +1544,7 @@ borrowed from citre, now you can always jump-back use "M-," after any jump in th
 #+end_src
 *** compile
 #+begin_src elisp
-(setup compile
-  (setopt compile-command "cd build && make && ./test"))
+(setq compile-command "cd build && make && ./test")
 #+end_src
 *** flymake
 #+begin_src elisp
@@ -1758,14 +1761,6 @@ borrowed from citre, now you can always jump-back use "M-," after any jump in th
 ;; ┌───────────────┐
 ;; │ prettify-mode │
 ;; └───────────────┘
-(defun my/org-prettify-compose-p (start end match)
-  "Custom compose predicate for org-mode.
-Always allow composition for org-mode keywords, regardless of context."
-  (cond
-   ((string-prefix-p "#+" match) t)
-   ((string-prefix-p ":" match) t)
-   (t (prettify-symbols-default-compose-p start end match))))
-
 (defun nowis/org-setup-prettify ()
   "Set up prettify-symbols for org-mode."
   (setq-local prettify-symbols-alist
@@ -1773,17 +1768,14 @@ Always allow composition for org-mode keywords, regardless of context."
                 ("#+end_" . ?)
                 ("#+BEGIN_" . ?)
                 ("#+END_" . ?)
-	            ("[ ]" . 9744) ;; ☐
-	            ("[X]" . 9745) ;; ☑
-	            ("[-]" . 8863) ;; ⊟
                 (":PROPERTIES:" . ?)
                 (":LOGBOOK:" . ?)
-                (":END:" . ?)
-                ))
-  (setq-local prettify-symbols-compose-predicate #'my/org-prettify-compose-p)
+                (":END:" . ?)))
+  (setq-local prettify-symbols-compose-predicate #'always)
   (prettify-symbols-mode 1))
 
 (add-hook 'org-mode-hook #'nowis/org-setup-prettify)
+(add-hook 'org-mode-hook #'nowis-org-beautify-list-bullets)
 #+end_src
 ** ox-hugo
 #+begin_src elisp
@@ -2393,10 +2385,7 @@ ESUP - Emacs Start Up Profiler
   ;; `/capture' (browser capture), `/files/' (local and TRAMP files).  They each
   ;; own a path prefix, so no one has to borrow `httpd-root'.
   (setq httpd-port 8842)                ; same port `org-sm-web-port' defaults to
-  ;; File serving lives in `lisp/nowis-httpd.el': it claims the `/files/'
-  ;; prefix instead of borrowing `httpd-root', so the review UI and browser
-  ;; capture can share one server without fighting over that global.
-  (require 'nowis-httpd)
+  ;; The `/files/' servlet and browse command autoload `nowis-httpd'.
   (with-eval-after-load 'embark
     (keymap-set embark-file-map "X" #'nowis-httpd-browse)))
 #+end_src

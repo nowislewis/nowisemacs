@@ -141,6 +141,9 @@ test:
 		-l $(LISP_DIR)/tests/local-autoload-test.el -f ert-run-tests-batch-and-exit
 	@$(BATCH_EMACS) -l $(LISP_DIR)/tests/gtd-review-test.el \
 		-f ert-run-tests-batch-and-exit
+	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/gptel \
+		--eval '(setq load-prefer-newer t)' \
+		-l $(LISP_DIR)/tests/nowis-gptel-selection-test.el -f ert-run-tests-batch-and-exit
 	@# `nowis-pi' requires `ghostel'; prefer sources so a stale .elc cannot
 	@# hide a regression.
 	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/ghostel/lisp \
@@ -153,6 +156,7 @@ test:
 	@$(PYTHON) $(LISP_DIR)/tests/capsule-update-test.py
 	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/org-sm -L $(LIB_DIR)/lisp-fsrs \
 		-L $(LIB_DIR)/meow -L $(LIB_DIR)/breadcrumb --eval '(setq load-prefer-newer t)' \
+		-l $(LISP_DIR)/tests/nowis-org-beautify-test.el \
 		-l $(LISP_DIR)/tests/nowis-org-sm-test.el -f ert-run-tests-batch-and-exit
 	@# org-sm is our own package: run its whole suite (ERT + node) too.
 	@EMACS="$(EMACS)" $(LIB_DIR)/org-sm/tests/run-tests.sh

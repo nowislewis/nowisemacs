@@ -96,9 +96,12 @@ must degrade to an HTTP status rather than a 500 with a Lisp backtrace."
 
 ;; `httpd-servlet' injects the process itself, so the argument list starts at
 ;; URI-PATH; naming the process here would shift every parameter by one.
+;; `httpd-get-servlet' looks up bound handlers even when another app started it.
+;;;###autoload (autoload 'httpd/files "nowis-httpd")
 (httpd-servlet files nil (uri-path _query request)
   (nowis-httpd--serve uri-path request))
 
+;;;###autoload
 (defun nowis-httpd-ensure (&optional directory)
   "Start the web server if stopped, and return its port.
 A server already running is left exactly as it is: restarting it would

@@ -38,6 +38,27 @@ A float is a fraction of the default line height; an integer is pixels."
 (defvar-local nowis-org-beautify--original-line-spacing nil
   "Original line spacing as (WAS-BUFFER-LOCAL . VALUE).")
 
+(defun nowis-org-beautify--bullet-face ()
+  "Compose the checkbox and bullet from one `org-list-full-item-re' match."
+  (let* ((start (match-beginning 1))
+         (bullet (char-after start))
+         (box (match-beginning 3)))
+    (unless (or (get-text-property start 'font-lock-multiline)
+                (and (eq bullet ?*) (= start (match-beginning 0))))
+      (when box
+        (compose-region box (match-end 3)
+                        (pcase (char-after (1+ box)) (?X ?☑) (?- ?⊟) (_ ?☐))))
+      (when-let* ((glyph (pcase bullet (?- ?•) (?+ ?◦) (?* ?▪))))
+        (compose-region start (1+ start) glyph)
+        'shadow))))
+
+;;;###autoload
+(defun nowis-org-beautify-list-bullets ()
+  "Display muted bullets and checkbox glyphs in the current Org buffer."
+  (font-lock-add-keywords
+   nil `((,org-list-full-item-re (1 (nowis-org-beautify--bullet-face))))
+   'append))
+
 (defun nowis-org-beautify--remap (face &rest specs)
   "Remap FACE to SPECS and track the cookie for reversible cleanup."
   (when (facep face)
