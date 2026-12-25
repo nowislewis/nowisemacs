@@ -2,12 +2,15 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'tab-bar)
 
 (declare-function popper-display-control-p "popper" (buffer &optional act))
 
 ;; The first buffer is the starting point, not necessarily the MRU head.
-(cl-defstruct nowis-buffer-scroll--snapshot window buffers current history forward)
+(cl-defstruct nowis-buffer-scroll--snapshot
+  window buffers current history forward bar-start bar-text saved-bar-format)
 (defvar nowis-buffer-scroll--active nil)
+(defconst nowis-buffer-scroll--bar-format '(nowis-buffer-scroll--format-bar))
 
 (defun nowis-buffer-scroll--ordinary-window-p (window)
   "Return non-nil if WINDOW can safely display arbitrary buffers."
@@ -35,6 +38,87 @@
                     (copy-sequence (window-prev-buffers window)))
      :forward (copy-sequence (window-next-buffers window)))))
 
+(defun nowis-buffer-scroll--format-bar ()
+  "Show candidates only on the frame where scrolling began."
+  (when-let* ((state nowis-buffer-scroll--active)
+              (window (nowis-buffer-scroll--snapshot-window state)))
+    (if (and (window-live-p window) (eq (window-frame window) (selected-frame)))
+        (nowis-buffer-scroll--snapshot-bar-text state)
+      (let ((tab-bar-format (nowis-buffer-scroll--snapshot-saved-bar-format state)))
+        (tab-bar-format-list tab-bar-format)))))
+
+(defun nowis-buffer-scroll--bar-label (buffer)
+  "Return a bounded single-line label for BUFFER."
+  (concat " " (truncate-string-to-width
+               (replace-regexp-in-string "[[:cntrl:]]" " " (buffer-name buffer))
+               24 nil nil t) " "))
+
+(defun nowis-buffer-scroll--bar-text (state buffers index)
+  "Pack BUFFERS around INDEX without shifting the left edge unless needed."
+  (let* ((count (length buffers))
+         (current (nthcdr index buffers))
+         (label (nowis-buffer-scroll--bar-label (car current)))
+         (scope (if (eq (selected-window) (nowis-buffer-scroll--snapshot-window state))
+                    " Current · " " Other · "))
+         (counter (format " %d/%d " (1+ index) count))
+         (budget (- (frame-inner-width) (frame-char-width)
+                    (string-pixel-width
+                     (propertize (format "%s … %d/%d " scope count count)
+                                 'face 'tab-bar))))
+         (measure (lambda (text)
+                    (string-pixel-width (propertize text 'face 'tab-bar))))
+         (separator (propertize "│" 'face '(shadow tab-bar)))
+         (separator-width (string-pixel-width separator))
+         (remaining (- budget (funcall measure label)))
+         (start (min index (or (cl-position
+                                (nowis-buffer-scroll--snapshot-bar-start state)
+                                buffers)
+                               0)))
+         left right)
+    (when (>= remaining 0)
+      ;; Fit leftward back to the previous edge, then fill unused space on the right.
+      (cl-loop for buf in (reverse (seq-subseq buffers start index))
+               for name = (nowis-buffer-scroll--bar-label buf)
+               for width = (+ separator-width (funcall measure name))
+               while (<= width remaining)
+               do (cl-decf remaining width) (push name left))
+      (setf (nowis-buffer-scroll--snapshot-bar-start state)
+            (nth (- index (length left)) buffers))
+      (cl-loop for buf in (cdr current)
+               for name = (nowis-buffer-scroll--bar-label buf)
+               for width = (+ separator-width (funcall measure name))
+               while (<= width remaining)
+               do (cl-decf remaining width) (push name right))
+      ;; Keep the same font metrics as unselected labels.
+      (add-face-text-property 0 (length label)
+                              '(:inverse-video t :inherit tab-bar) nil label)
+      (concat scope (mapconcat #'identity
+                               (append left (cons label (nreverse right)))
+                               separator)
+              (when (< (+ index (length right) 1) count) " …") counter))))
+
+(defun nowis-buffer-scroll--show-position (state buffers index)
+  "Show INDEX from BUFFERS on the existing tab bar or in the echo area."
+  (let* ((count (length buffers))
+         (line (when (> (or (frame-parameter nil 'tab-bar-lines) 0) 0)
+                 (nowis-buffer-scroll--bar-text state buffers index))))
+    (cond
+     (line
+      (unless (eq tab-bar-format nowis-buffer-scroll--bar-format)
+        (setf (nowis-buffer-scroll--snapshot-saved-bar-format state) tab-bar-format)
+        (setq tab-bar-format nowis-buffer-scroll--bar-format))
+      (setf (nowis-buffer-scroll--snapshot-bar-text state) line)
+      (force-mode-line-update t))
+     (t
+      (when (eq tab-bar-format nowis-buffer-scroll--bar-format)
+        (setq tab-bar-format (nowis-buffer-scroll--snapshot-saved-bar-format state))
+        (force-mode-line-update t))
+      (message "[%d/%d]  ← %s  %s  %s →" (1+ index) count
+               (buffer-name (nth (mod (1- index) count) buffers))
+               (propertize (concat " " (buffer-name (nth index buffers)) " ")
+                           'face '(:inverse-video t :weight bold))
+               (buffer-name (nth (mod (1+ index) count) buffers)))))))
+
 (defun nowis-buffer-scroll--finish ()
   "Promote only the final choice, keeping the focused buffer most recent."
   (remove-hook 'pre-command-hook #'nowis-buffer-scroll--before-command)
@@ -42,6 +126,9 @@
               (window (nowis-buffer-scroll--snapshot-window state))
               (focus (selected-window)))
     (setq nowis-buffer-scroll--active nil)
+    (when (eq tab-bar-format nowis-buffer-scroll--bar-format)
+      (setq tab-bar-format (nowis-buffer-scroll--snapshot-saved-bar-format state))
+      (force-mode-line-update t))
     (when (and (window-live-p window)
                (eq (window-frame window) (selected-frame))
                (eq (window-buffer window) (nowis-buffer-scroll--snapshot-current state))
@@ -99,11 +186,7 @@
         (set-window-next-buffers
          window (seq-filter #'buffer-live-p (nowis-buffer-scroll--snapshot-forward state))))
       (setf (nowis-buffer-scroll--snapshot-current state) buffer)
-      (message "[%d/%d]  ← %s  %s  %s →" (1+ index) count
-               (buffer-name (nth (mod (1- index) count) buffers))
-               (propertize (concat " " (buffer-name buffer) " ")
-                           'face '(:inverse-video t :weight bold))
-               (buffer-name (nth (mod (1+ index) count) buffers))))))
+      (nowis-buffer-scroll--show-position state buffers index))))
 
 ;;;###autoload
 (defun nowis-buffer-scroll-next ()
