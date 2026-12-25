@@ -99,9 +99,10 @@
         (set-window-next-buffers
          window (seq-filter #'buffer-live-p (nowis-buffer-scroll--snapshot-forward state))))
       (setf (nowis-buffer-scroll--snapshot-current state) buffer)
-      (message "[%d/%d]  ← %s   %s   %s →" (1+ index) count
+      (message "[%d/%d]  ← %s  %s  %s →" (1+ index) count
                (buffer-name (nth (mod (1- index) count) buffers))
-               (buffer-name buffer)
+               (propertize (concat " " (buffer-name buffer) " ")
+                           'face '(:inverse-video t :weight bold))
                (buffer-name (nth (mod (1+ index) count) buffers))))))
 
 ;;;###autoload

@@ -56,6 +56,17 @@
     (nowis-buffer-scroll-test--press #'nowis-buffer-scroll-next)
     (should (eq (current-buffer) a))))
 
+(ert-deftest nowis-buffer-scroll-echo-highlights-only-the-preview ()
+  (nowis-buffer-scroll-test--with-buffers
+    (set-window-buffer (split-window-right) b)
+    (let ((echo (nowis-buffer-scroll-test--press #'nowis-buffer-scroll-other-next)))
+      (dolist (buf (list b c d))
+        (let* ((pos (string-match (regexp-quote (buffer-name buf)) echo))
+               (face (get-text-property pos 'face echo)))
+          (if (eq buf c)
+              (should (plist-get face :inverse-video))
+            (should-not face)))))))
+
 (ert-deftest nowis-buffer-scroll-neighbor-keeps-focus-and-skips-visible ()
   (nowis-buffer-scroll-test--with-buffers
     (let ((focus (selected-window))
