@@ -149,6 +149,9 @@ test:
 	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/ghostel/lisp \
 		--eval '(setq load-prefer-newer t)' \
 		-l $(LISP_DIR)/tests/nowis-pi-test.el -f ert-run-tests-batch-and-exit
+	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/popper \
+		--eval '(setq load-prefer-newer t)' \
+		-l $(LISP_DIR)/tests/nowis-buffer-scroll-test.el -f ert-run-tests-batch-and-exit
 	@$(BATCH_EMACS) -L $(LISP_DIR) -L $(LIB_DIR)/denote \
 		--eval '(setq load-prefer-newer t)' \
 		-l $(LISP_DIR)/tests/nowis-board-test.el -f ert-run-tests-batch-and-exit

@@ -459,7 +459,14 @@ Maybe I should add a new state.
 #+end_src
 ** meow leader keybindings
 #+begin_src elisp
-;; default
+(defvar-keymap nowis-buffer-scroll-repeat-map
+  :prefix t
+  :repeat t
+  "[" #'nowis-buffer-scroll-previous
+  "]" #'nowis-buffer-scroll-next
+  "{" #'nowis-buffer-scroll-other-previous
+  "}" #'nowis-buffer-scroll-other-next)
+
 (meow-leader-define-key
  ;; Use SPC (0-9) for digit arguments.
  '("1" . meow-digit-argument)
@@ -483,7 +490,7 @@ Maybe I should add a new state.
  '("p" . nowis-pi-fleet)
  '("f" . file-leader-map)
  '("n" . notes-leader-map)
- ;;w workspace
+ '("w" . nowis-buffer-scroll-repeat-map)
  '("TAB" . tab-leader-map)
  '("t" . toggle-leader-map)
  ;; org-sm: direct review start and discoverable command menu
@@ -981,8 +988,7 @@ should be check after reading the embark.el manual
 ** window
 #+begin_src elisp
 (setup window
-  (setopt quit-restore-window-no-switch t)
-  )
+  (setopt quit-restore-window-no-switch t))
 #+end_src
 ** winner-mode
 #+begin_src elisp
