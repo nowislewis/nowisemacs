@@ -6,9 +6,10 @@ I fell in love with denote, so previous *org-roam* configs were refiled into [[f
 #+begin_src elisp :tangle ~/.emacs.d/early-init.el
 ;;; -*- lexical-binding: t; -*-
 (setopt gc-cons-threshold 128000000
-      gc-cons-percentage 0.2)
+        gc-cons-percentage 0.2)
 (setopt package-enable-at-startup nil)
-(setopt frame-inhibit-implied-resize t)
+(setopt frame-inhibit-implied-resize t
+        frame-resize-pixelwise t)
 ;; disable warning
 (setopt byte-compile-warnings nil)
 ;; (push '(alpha-background . 90) default-frame-alist)

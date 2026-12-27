@@ -172,7 +172,7 @@
 	url = https://github.com/vshender/emacs-life-calendar.git
 [submodule "lib/setup"]
 	path = lib/setup
-	url = https://codeberg.org/pkal/setup.el.git
+	url = https://github.com/emacsmirror/setup.git
 [submodule "lib/denote-org"]
 	path = lib/denote-org
 	url = https://github.com/protesilaos/denote-org.git
