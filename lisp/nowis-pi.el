@@ -293,9 +293,8 @@ SCAN-MODE controls filesystem/network probing:
                    (key (nowis-pi--session-key host name)))
               (unless (gethash key seen)
                 (puthash key t seen)
-                (push (append entry
-                              (list :buffer (nowis-pi--find-task-buffer remote name)))
-                      sessions)))))))
+                ;; All task buffers are already in `seen'; this entry is disk-only.
+                (push (append entry (list :buffer nil)) sessions)))))))
     (sort (nreverse sessions)
           (lambda (a b)
             (string< (concat (plist-get a :host) "::"

@@ -29,7 +29,6 @@ reset so assertions see stock `display-buffer' behavior."
          (terminal (generate-new-buffer " *Pi layout test*")))
      (unwind-protect
          (save-window-excursion
-           (set-frame-size (selected-frame) 200 50)
            (delete-other-windows)
            (switch-to-buffer fleet)
            (let ((code-window (split-window-right))
@@ -57,7 +56,6 @@ reset so assertions see stock `display-buffer' behavior."
 (ert-deftest nowis-pi-fleet-opens-in-the-current-window ()
   "`nowis-pi-fleet' replaces the current window, never splits or steals."
   (save-window-excursion
-    (set-frame-size (selected-frame) 200 50)
     (delete-other-windows)
     (let ((orig (get-buffer-create " *Fleet origin test*")))
       (unwind-protect
@@ -225,6 +223,23 @@ reset so assertions see stock `display-buffer' behavior."
     (cl-letf (((symbol-function 'nowis-pi--scan-host-disk)
                (lambda (&rest _) (ert-fail "nil scan mode touched the disk"))))
       (should-not (nowis-pi--all-known-sessions nil)))))
+
+(ert-deftest nowis-pi-consult-scans-buffers-once-for-detached-sessions ()
+  "Adding disk-only sessions must not trigger a buffer scan per candidate."
+  (nowis-pi-test--with-socket-dir dir
+    (dolist (name '("one" "two" "three"))
+      (nowis-pi-test--write-manifest dir name "/tmp"))
+    (let ((nowis-pi-hosts '(nil))
+          (list-buffers (symbol-function 'buffer-list))
+          (scans 0))
+      (cl-letf (((symbol-function 'buffer-list)
+                 (lambda (&optional frame)
+                   (cl-incf scans)
+                   (funcall list-buffers frame))))
+        (let ((items (funcall (plist-get nowis-pi-consult-source :items))))
+          (should (= (length items) 3))
+          (should (seq-every-p (lambda (item) (string-search "detached" item)) items))
+          (should (= scans 1)))))))
 
 (ert-deftest nowis-pi-new-names-check-the-manifest-on-disk ()
   "The cache alone would let a new session reuse a forgotten name."
